@@ -1,0 +1,122 @@
+# DeepSeek-V4.1-Flash
+
+> 译自 [docs/models/deepseek41.md](../../docs/models/deepseek41.md)｜基线 commit `8d0e110fe`（2026-12-17 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+
+运行命令与任何模型相同：`basalt serve PACK`。它与其他模型支持的对比：[模型](index.md)。舍入与质量：[精度](../precision/deepseek41.md)。
+
+## 包
+
+[Hugging Face](https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1214-Basalt) 上的 1214 包是 `DeepSeek-V4.1-Flash-1214-UD-IQ1_M`
+（约 260 GB），带 DSpark 草稿器与视觉。[Unsloth 的 1214 GGUF](https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1214-GGUF) 从第一个分片转换、其余放在它旁边。对 UD-IQ1_M 保留全部五个分片，包括只含元数据的第一个分片与最后一个分片里的 Engram 表。GGUF 有 DSpark 设置但没有草稿器权重。要包含起草与视觉：
+
+```sh
+python3 tools/convert/convert.py --gguf UD-IQ1_M/DeepSeek-V4.1-Flash-1214-UD-IQ1_M-00001-of-00005.gguf \
+    --dspark DeepSeek-V4.1-Flash-1214 --mmproj mmproj-BF16.gguf --out DeepSeek-V4.1-Flash-1214-UD-IQ1_M.basalt
+```
+
+用 Unsloth 的投影器、草稿器用[配套的 DeepSeek 发布](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214)。该目录只需 `config.json`、`model.safetensors.index.json`、`tokenizer.json`、`tokenizer_config.json` 与含 `mtp.*` 的分片（48 个中的第 44 至 46 个）。纯解码省掉 `--dspark`、只要文本省掉 `--mmproj`。独立的草稿器 GGUF 配 [`--dspark`](../model-file/deepseek.md#deepseek-包) 也行。
+
+1017 的包在 [Hugging Face](https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1017-Basalt)，由 Unsloth 的 GGUF 构建：
+`DeepSeek-V4.1-Flash-1017-UD-IQ1_M`（约 260 GB）与 `-UD-IQ2_XXS`（约 285 GB，更接近 BF16，专家溢出到磁盘时更慢）。其布局与 DSpark 节：[model file](../model-file/deepseek.md#deepseek-包)。
+
+Unsloth 的 `-UD-Q2_K_XL`（约 343 GB，MXFP4 与 IQ3_S down 专家、Q5_K Engram 表）无发布包；由 GGUF 转换，且最接近 BF16（[精度](../precision/deepseek41.md#对-bf16-参考)）：
+
+```sh
+python3 tools/convert/convert.py --gguf DeepSeek-V4.1-Flash-1017-UD-Q2_K_XL-00001-of-00007.gguf --dspark DRAFTER.gguf \
+    --out DeepSeek-V4.1-Flash-1017-UD-Q2_K_XL.basalt
+```
+
+NVFP4 包 `DeepSeek-V4.1-Flash-1017-NVFP4`（约 428 GB，由 NVIDIA 的 NVFP4 检查点制作）也能加载：NVFP4 被路由专家、FP8 投影取 Q8_0、MXFP4 Engram 表（UD 套的 Engram 可能是 IQ4_NL、Q5_K、Q6_K、MXFP4 或 MXFP8）。它面向 RAM 装得下其大多数专家的机器（约 320 GB 及以上）；更少时大多数专家从 SSD 读取、解码很慢（专家 172.8 GiB 在 SSD、RAM 121 GiB、400 W + 180 W 时 2.8 tok/s）。
+
+原生包由 DeepSeek 的发布本身构建（`deepseek-ai/DeepSeek-V4.1-Flash-1214` 或 `-1017`，约 476 GiB）：MXFP4 被路由专家逐位相同、FP8 投影为 MXFP8 带其自己的码与规模、FP8 Engram 表、BF16 嵌入与头部、以及该发布的草稿器与视觉塔（[做法](../model-file/deepseek.md#deepseek-原生包)）：
+
+```sh
+python3 tools/convert/convert.py --checkpoint DeepSeek-V4.1-Flash-1214 --stream-shards --out DeepSeek-V4.1-Flash-1214.basalt
+```
+
+### 社区 STQ 包
+
+STQ-Trellis（`PAIR1`、`experts.layout` v8）包把每个被路由专家单独量化在 1.50 至 4.00 bpw 之间，同时保留 Q8_0 主干、Q6_K 输出 head、Q5_K Engram 表（从磁盘读）、Q8_0 DSpark 草稿器与视觉投影器。发布于 [Hugging Face](https://huggingface.co/florian862-art/DeepSeek-V4.1-Flash-1017-STQ-Basalt)（[精度](../precision/deepseek41.md#每个阶段在哪里舍入)）：
+
+| 包 | 被路由专家平均 bpw | 磁盘 | 加载（RAM + 显存） | 系统 RAM |
+|---|---:|---:|---:|---|
+| `DeepSeek-V4.1-Flash-1017-STQ-1.75bpw-Q8Trunk.basalt` | 1.75 | 254.1 GiB | 121.0 GiB | 128 至 192 GB |
+| `DeepSeek-V4.1-Flash-1017-STQ-FullLoopCoda.basalt` | 2.14 | 278.7 GiB | 145.6 GiB | 192 GB |
+
+在单 GPU、两块 GPU 的 `split` 模式（对称组合）、或两块以上 GPU 的 `peer` 模式（非对称组合或 3 卡以上）下运行：
+
+```sh
+bin/basalt serve DeepSeek-V4.1-Flash-1017-STQ-1.75bpw-Q8Trunk.basalt
+bin/basalt serve DeepSeek-V4.1-Flash-1017-STQ-1.75bpw-Q8Trunk.basalt --gpu 0,1 --gpu-mode split
+bin/basalt serve DeepSeek-V4.1-Flash-1017-STQ-1.75bpw-Q8Trunk.basalt --gpu 0,1 --gpu-mode peer
+```
+
+## 内存
+
+- **启动：** 专家按路由顺序分发、每次启动加载一遍，单卡与双卡方式相同。副卡（[卡](#卡)）持有别处没有的专家。RAM 装不下其余时，主卡也持有被路由最多的那些（家，尺寸以保持整个上下文下撑过一次提示词为准）；然后 RAM、被路由最多的先；其余由 CPU 从包里读取。RAM 全装下时，主卡的槽改为复制 RAM 层级的头部。无论哪种方式，主卡都用副本填满其余内存，直到只剩短提示词所需。启动行 `expert homes of 384 per layer: ...` 给出划分。
+- **RAM：** 检查点块（`--prompt-cache` 加每槽 1 个，每个约 3 MB）在启动时页锁定分配，并在 RAM 层级定尺寸之前配一个同样大小的显存备用缓冲。提示词路径的主机缓冲在启动时、RAM 层级之前分配：文件读取的钉住环（仅当专家可能留在文件里，至多 240 个专家）、短读的暂存、副卡提示的行，以及一个分块的 Engram 读取。图片的解码像素与 patch 行是普通内存，随请求的图片读取而增长、读完即释放（最大的图片几百 MiB）；`--vision dynamic` 静止时不为图片持有任何东西，因此 RAM 层级、家与副本的规划与 `--vision off` 完全相同。层级随后在驱动对其钉住页的追踪之外留出 `--ram-reserve-mib`（`RAM floor X GiB of N GiB free`）。split 下每卡的层级读到的空闲 RAM 要减去它前面的层级已规划走的部分，因此两卡共享同一台机器的 RAM：第二卡对着剩余量给自己定尺寸，仍然不够的部分进文件。少 N 个位置就把每层 N 个专家留在文件里，并警告点名要释放的 RAM。
+- **Engram 表：** 默认从包里按行读取（`--ple-io direct`），故不占自己的 RAM；`--ple-io ram` 在专家层级定尺寸之前预留其 RAM，然后把表按序暂存进 2 MiB 对齐的匿名内存（经 `MADV_HUGEPAGE` 的 hugetlb / 透明大页，支持处无缓冲读取），专家加载完后锁在 RAM；匿名分配失败时回退为只读文件映射。
+- **槽跟随路由：** 持续未命中的专家挤掉最久未用的槽，两张卡上皆然。
+- **文件里的专家：** 有专家留在文件里时，RAM 层级也是它的缓存。路由到文件专家的解码步把它整个读进该层最久未用的钉住专家的位置（在操作系统文件缓存周围），同时 CPU 计算已在 RAM 的专家；CPU 随后计算读入的那些。CPU 持续计算的钉住专家占一个显存槽。`TIER final: N experts read into the RAM tier` 在退出时计数读取次数。
+- **上下文：** `--max-context` 从 1,024 至包的 1,048,576，默认 8,192。缓存随位置增长（短聊天几 MiB、1M 上下文约 0.97 GiB）进入层级留出的空闲内存。超过上限、或其缓存需要多于空闲内存一半的值被拒绝；四分之一以上给出警告。
+- **显存：** 层级只在启动时定一次尺寸，服务期间不变：提示词在那个总量内借槽、归还同样数量。`--expert-cache` 是全部层的总数（除以层数）：精确满足，否则启动以一行拒绝（放得下的量、空闲显存、预留）；`auto` 取放得下的量。`--vram-reserve-mib` 或 `POST /v1/vram` 设定保持空闲的量，并按当时的空闲内存重新规划一次尺寸。缓存、提示词与图像先取层级的副本（家不动），并把分块减半以放进预留之上。`--vision dynamic` 静止时不占卡上内存：请求的图片从"家"旁层级的副本（那些放不下时是全部副本）借编码器的权重与工作缓冲，图片读取后层级收回并补员。包带投影器时，"家"在其旁保持 1.5 GiB 空闲，视觉开或关都一样，故规划相同。带 `Q6_K` 输出头的包只在专家层级附着**之后**、且只在每一层的专家都已驻 GPU 并有超出预留下限、剩余 KV 增长预留与内核模块预留的富余空间的卡上，才分配可选的 2 位校验 head 代理（`q6k_vhead`，`5120 x 129280` 时约 197 MiB；DSpark 在 head 卡上就地共享它、`split` 模式下卡 0 也通过富余门槛时打包在卡 0 上）。空间紧张或只有部分专家驻 GPU 的卡付 0 字节、丢 0 个专家槽，保持全精确的 `native_mmvq`。
+- **缓存精度：** `--kv fp8`（默认）按模型参考的舍入方式存缓存，每位置 920 字节；`--kv fp16` 保留未舍入值，每位置 3,200 字节（1M 上下文约 3.2 GiB）。[精度](../precision/deepseek41.md#每个阶段在哪里舍入)
+- **被拒绝的参数：** `--rope-*`、`--yarn-*`（YaRN 是模型的一部分）。
+
+## 卡
+
+`gpu` 指名卡、`gpu-mode` 定它们做什么（[GPUs](../configuration/gpus.md)）；`"gpu": "0,1", "gpu-mode": "peer"` 或 `"gpu": "all"`。该模型 `peer` 至多五卡（主卡加四块副卡）、`split` 两块；`tensor` 被拒绝并点名它支持的模式。
+
+- **Peer：** 主卡之后的每块卡持有一段连续层的第二卡专家，各段的尺寸按每卡空闲内存（或 `gpu-share`）定，使每层保持相同数量的副卡槽。什么都放不下的副卡被拒绝。副卡在每个解码窗口计算其专家并接走每个提示词分块的份额。sm_89 副卡在 `-DPEER_ADA=ON` 构建中被接受，sm_86 或 sm_80 副卡在 `-DPEER_AMPERE=ON` 构建中被接受（[较老的副卡](../configuration/gpus.md#较老的副卡)）。最适合强不对称组合（如大主卡配较小/较慢副卡）或三至五卡。
+- **Split：** 双卡层拆分：第一卡跑嵌入、视觉与层 `0..cut-1`，第二卡跑层 `cut..39` 连同输出 head 与采样；每卡在一个共享 CPU 专家池上跑自己的专家层级，DSpark 草稿器动态放在内存更平衡的卡上（目标特征跨切割点异步流式传输）。切割点在持有缓存的层边界上按实时空闲显存自动选择。最适合两块对称的较小卡（如两块 16 GB 卡），此时拆分稠密权重与 KV 缓存使两卡每层显存驻留率都提高；强不对称组合上 `peer` 仍更快，因为较慢的卡给它的层定节奏。
+- **质量：** 对一块卡而言，副卡在 CPU 对 GPU 的专家舍入上有差异（参考自身选择上的 KLD 0.01，BF16 KLD 门 0.2805 对 0.2794）；层级冻结时文本相同。
+- **STQ（`v8`）包：** 支持单 GPU、双 GPU `split` 与多 GPU `peer`（含面向 sm_89 副卡的 `-DPEER_ADA=ON` 与面向 sm_86 / sm_80 副卡的 `-DPEER_AMPERE=ON`）。当主机 RAM 持有其余专家且零文件溢出时，对等槽位按每个专家精确的 256 字节对齐 blob 大小打包；不少于 64 token 的提示词把对等驻留的与速率均衡的 RAM 专家拆到各卡上并行处理（`StqPeerPrefill`），对等显存紧张时回退为单卡暂存。
+
+## 长提示词
+
+- 分块为 16,384 token，为放内存对半折至 256。
+- 超过 2,048 token 的读取归还主卡在短提示词工作区之外持有的副本；从 4,096 token 起，无"家"的主卡归还其全部槽。随后同样数量的槽重新打开、为空，并按路由顺序补员；若卡已放不下它们，那是错误，不是更小的层级。
+- 有副卡时，分块的每层把其专家分掉：持有该层的卡计算它自己的与 RAM 专家的一份份额（经其自己的 PCIe 链路读取），主卡计算其余；份额按各卡的链路与 SM 时钟定价。每块副卡的提示词缓冲在其槽定尺寸之前出自其自己的内存。
+- `--gpu A,B --gpu-mode split` 下，至少 128 token 的提示词自动打开临时的拆分模式 `PeerShare` 助手，借用空闲的搭档 GPU（`2048` 行 / 3 缓冲，空闲显存紧张时回退 `1024` 行 / 2 缓冲或关闭），提示词结束时关闭它们，使解码保有完整显存。无需额外参数。Prefill 收益随主机 DRAM 与 PCIe 带宽扩展：多通道工作站（四或八通道 DDR5、双 x16 PCIe 链路与充足显存余量）上最大，双通道桌面系统或 x8+x8 拆分拓扑（主机 RAM 或共享 PCIe 根带宽限制并发专家流式）上较小。
+- 不足 48 token 的短提示词与分块尾部在热的显存专家层级旁边经批量解码窗口运行、不借贷它（`lends=0`），避免短多轮或 agentic 追问上的层级淘汰与补员开销。
+- `--no-prompt-skip` 让每一行过每一层。没有它时，距读取末尾超过 2,668 个位置的行在第 20 层停下（数学相同；舍入不同；[精度](../precision/deepseek41.md#提示词跳过)）。
+- 以持有的 token（或检查点）开始的下一轮只读新的尾部。`done` 行的 `pp=N/Mc` 显示保住了多少 token。
+
+## 草稿
+
+包内有 DSpark 草稿器时开启。一遍块草稿至多 5 个 token 并给出每个的接受概率。无种子的随机采样下（`temperature > 0`、`top_k <= 64`），草稿器从其自身的提议分布随机抽取草稿，并对照目标 logits 以无损拒绝采样验证，在采样的散文与对话上提高接受率而不改变输出分布；带种子与贪心运行用确定性 argmax 草稿。每个窗口取划算的草稿：在 1 至 6 行的窗口中，取由那些概率（按该概率的草稿被接受的频率校准）与本机为每个窗口尺寸实测的轮次时间算得每毫秒期望 token 数最多者（`include/basalt/spec/draft_policy.hpp`）。块草稿比最后使用的窗口至多多一个 token、至少 2 个。`--spec N` 限制窗口（默认 6：最后被接受的 token 加整个块；至多 8）。`--spec 0` 关闭。草稿器每阶段保留其被路由最多的 32 个专家（`--draft-experts`，默认 32；64、96、128 或 0 为全部），排名按 `data/profiles/deepseek41-dspark-3x128.prof`，被路由专家更少的包用同一文件。启动行：
+
+```
+basalt deepseek41: drafter on GPU 0: 2.41 GiB, 32 of 128 experts per stage, windows of at most 6 tokens (--spec 0: off)
+```
+
+### 代价如何
+
+UD-IQ1_M 包上实测，400 W + 180 W、RAM 121 GiB、`--pool-workers 8`：
+
+- 草稿器每阶段 32 个专家占主卡 2.41 GiB，全部 128 个占 7.47 GiB（后者使每层 28 至 29 个专家留在文件里）。一块用 1.4 ms。`Q6_K`-head 的包上，草稿器在 head 卡上就地复用主模型约 197 MiB 的 `q6k_vhead` 代理（额外显存 0）；`split` 模式下放在非 head 卡且那张卡专家全驻并有富余时，它在专家层级附着后打包自己的约 197 MiB 代理副本（空间紧张的卡上 0 字节、0 个被挤掉的槽）。
+- 贪心、800 token、冷启动，tok/s（每窗口 token 数）：
+
+| | 代码 | 对话 | 散文 |
+|---|---|---|---|
+| 普通 | 62.2 | 64.7 | 65.2 |
+| `--spec 3`、32 专家 | 82.6 (2.64) | 78.1 (2.26) | 69.6 (1.96) |
+| `--spec 3`、全部 128 | 56.4 (2.69) | | 51.8 (1.89) |
+
+- 长对话（12.5 万至 14.1 万 token，思考与工具，temperature 1，首轮之后的轮次）：普通 62.15 tok/s，`--spec 3` 32 专家 63.15。
+- **在哪里划算：** 代码与结构化输出。temperature 1 的长散文上基本打平。
+
+## 并行槽
+
+槽经共享批量驱动共享一条解码流（[批量执行](../architecture/batching.md)），与所有模型一样：一轮把忙碌槽的窗口作为一个每槽 8 行、至多 64 的批量运行（启动时按 `--max-running` 定尺寸），每槽窗口至多 8。注意力的投影（窗口 latent、query 路径、分组输出）对每一行只跑一次，每槽的环、压缩器、索引器与稀疏注意力在其自己的对话上；批量的被路由专家只查一次，每个不同的专家对路由到它的行只算一次。有损路由参数对批量行的作用与对单独窗口相同。每个槽像单流一样做草稿，用其对话的草稿器窗口行；一个校准的窗口成本模型（`measured_rounds` + `routed_experts`）按每个草稿行的接受概率对轮次实测成本定价，把低价值草稿剪到每槽一行，同时把高置信草稿保留在一个不拆分的批量窗口里。各槽共享一个草稿器。
+
+默认一次一个请求，除非 `--max-running N` 要求至多 64 槽，单卡双卡同理。空闲槽零成本：其环、压缩器状态、logits 与草稿器行是卡上 KV 池的一块区域，随其第一个位置映射；其压缩缓存随对话增长来自同一个池；专家层级按一条完整上下文的对话定尺寸，与单槽时相同。一个槽的提示词读取按规范网格的 4,096-token 分块进行，其间穿插其他槽的窗口（[连续批处理](../architecture/continuous.md#ram-中的专家)）。专家在 RAM 时，批量的行会触及与单槽窗口不同的专家，故一个请求的 token 单独与批量不相同。
+
+## 有损参数
+
+默认关闭。`--route-prior` 与 `--route-tail-skip` 改变输出，且各在一条启动警告中点名。它们在每个 MoE 模型上的作用：[质量](../precision/quality.md#有损路由标志)；在此处的代价与收益：[精度](../precision/deepseek41.md#有损路由标志)。没有它们时输出仍取决于哪些专家常驻，故不同的 RAM 层级尺寸可能改变文本（[精度](../precision/deepseek41.md#专家与放置)）。
+
+## 限制
+
+- **双卡空闲休眠**（peer 模式）只在 GPU 状态连同 8 GiB 富余放进空闲 RAM 时发生。121 GiB RAM 的机器上，两卡持有 38 GiB GPU 状态对 21 GiB 空闲，故模型保持清醒。单卡 1.9 s 入睡。
+- **未实测：** 磁盘层级的恢复漂移，以及更大机器上的第二卡休眠。
