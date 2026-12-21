@@ -1,6 +1,6 @@
 # 社区跑分
 
-> 译自 [docs/community.md](../docs/community.md)｜基线 commit `b8ff2114e`（2026-12-18 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [docs/community.md](../docs/community.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 [basaltllm.com/community](https://basaltllm.com/community/) 列出用户提交的基准运行、全部用同一预设取得所以行可比。每次运行是一个文件、`docs/community/runs/<model>/<id>.json`、它们共享的预设是 `docs/community/preset.json`。一次运行落在 `main` 上时、一个 action 把文件拷进页面读的表、所以合并的运行在几分钟内出现。
 
@@ -9,6 +9,10 @@
 1. 停掉任何在运行的 Basalt 服务器（GPU 必须空闲）、然后运行 `basalt-bench --community --model PACK`（一个 Flash-Next、一个 27B、一个 35B-A3B、Qwen4-35B-A3B、一个 DeepSeek、一个 Hy4-flash、一个 Inkling 2 Mini、一个 ERNIE-5.5-Flash 或一个 Gemma 4 包）。它启动自己的引擎（三次、每个测量一次）、每个启动时在 stderr 上显示加载进度、把它的行写进 `docs/community/runs/` 下它自己的文件并打印它。它用每个可见的 Blackwell GPU：第二块卡是 peer、`CUDA_VISIBLE_DEVICES=0` 给单卡的行。驱动先枚举较老的卡之处——带 `-DPEER_ADA=ON` peer 的 Blackwell 卡——仍然把 Blackwell 卡放前面：单卡的行用 `CUDA_VISIBLE_DEVICES=1`、带 peer 用 `CUDA_VISIBLE_DEVICES=1,0`。第一个可见的卡是主卡；社区行记录引擎识别的每块卡的功率与采样的时钟、包括 peer。
 2. `--submitter NAME` 是必需的：你想显示的名字（一个不带空格的 name、至多 40 字符；它不被验证）。`notes`（至多 200 字符）可选、手工添加。
 3. 审查 `docs/community/runs/` 下的新文件、提交它并开一个 pull request。文件名是运行的 id（见下）：如果你已有同一设置的运行、bench 覆写那个文件、保留它的 `notes` 并说明；检查 notes 仍然适用。`--community-dir DIR` 写在另一个社区文件夹下（持有 `runs/` 的那个）。bench 写不了文件时、它打印行并说去哪里保存。
+
+### 来自发布压缩包
+
+发布压缩包省略 `docs/community/` 与 `tools/check_benchmarks.py`。在你的发布 tag 处克隆仓库、给 `basalt-bench --community` 传 `--community-dir CLONE/docs/community`。从那个克隆运行检查器并提交行、然后从你的 fork 开一个 pull request。仅靠压缩包不能提交运行。
 
 行记录 `engine_version`（Basalt 可执行文件版本、如 `0.7.0`、连同 commit 哈希）、`model`（`Qwen3.8-Flash-Next`、`Qwen3.8-27B`、`Qwen3.6-35B-A3B`、`Qwen4-35B-A3B`、`DeepSeek-V4.1-Flash`、`Hy4-flash`、`Inkling-2-Mini`、`ERNIE-5.5-Flash`、`Gemma-4-26B-A4B`、`Gemma-4-31B` 或 `Gemma-4-12B`、模型的 adapter 为包的架构报告的名字、不是它的文件名）、`quant`、包的权重格式按引擎读它的那样——混合它们的专家块类型的 UD 包按它们名字里的 UD 标签记录、如 `IQ2_XS`——与 `kv`、运行用的 KV 缓存格式：预设给 Flash-Next、27B、Qwen4-35B-A3B 与 Inkling 2 Mini 传 `--kv int8`、给 DeepSeek 与 ERNIE-5.5-Flash 传 `--kv fp8`、两者都不接受的模型运行它自己的格式（Hy4-flash 与 Gemma 4 运行它们的默认、`fp16`）。不同模型的行不可比。
 

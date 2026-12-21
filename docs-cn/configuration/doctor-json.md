@@ -1,6 +1,6 @@
 # `basalt doctor --json`
 
-> 译自 [docs/configuration/doctor-json.md](../../docs/configuration/doctor-json.md)｜基线 commit `aaec094`（2026-12-15 随上游 main 重译）｜2026-12-14 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/doctor-json.md](../../docs/configuration/doctor-json.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-14 译｜[索引与约定](../INDEX.md)
 
 `basalt doctor --json` 运行与 `basalt doctor` 相同的检查、给出相同的判定，只是把一个 JSON 对象写到标准输出，而不是把行写到标准错误。脚本或工具可以从中读取机器与检查结果。退出码与不带 `--json` 时相同：没有检查失败为 0，有失败为 1。标准输出上不写任何其他东西。
 
@@ -40,6 +40,7 @@ bin/basalt doctor --json [--config FILE | MODEL.basalt] [--models-dir DIR] [--py
 | `gpu` | 能看到一张符合本构建计算能力的 Blackwell 卡 | 从不 |
 | `cublas` | cuBLAS 库能加载 | 从不 |
 | `ram` | 进程能拿到的 RAM | 可用少于 8 GiB |
+| `wsl` | 在 WSL2 下运行 | 总在 WSL2 上（其余场合省略） |
 | `python` | 解释器与 `uv.lock` 钉住的软件包 | 从不 |
 | `config`、`model`、`port` | 配置文件能读、模型文件存在、服务器端口空闲或由正在运行的 Basalt 服务器占用 | 从不 |
 | `web_port` | 独立的 Web 监听器配置正确且其端口空闲 | 从不 |

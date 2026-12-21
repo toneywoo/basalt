@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B
 
-> 译自 [docs/models/qwen4-35b-a3b.md](../../docs/models/qwen4-35b-a3b.md)｜基线 commit `b8ff2114e`（2026-12-18 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/qwen4-35b-a3b.md](../../docs/models/qwen4-35b-a3b.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Qwen 的首个 Qwen4 发布，Qwen4-Exp 架构（`qwen4exp`，[Flash-Next](qwen38-flash-next.md) 所用的那个）按其自身宽度。在一块 Blackwell GPU 上运行，命令与任何模型相同：`basalt serve PACK`。它与其他模型支持的对比：[模型](index.md)。舍入与质量：[精度](../precision/qwen4-35b-a3b.md)。
 
@@ -20,22 +20,26 @@ EXL3 包由 ExLlamaV3 的 EXL3 量化在本地转换、不发布：[model file](
 
 ### 社区 STQ 包
 
-STQ-Trellis（`PAIR1`、`experts.layout` v8）包直接从 BF16 把每个被路由专家单独量化在 1.50 至 4.00 bpw 之间，同时保留发布包的 `dense_i8`、`head_i8`、`hc_fp8`、`IQ4_NL` PLE、DFlash 2、MTP 与视觉塔。发布于 [Hugging Face](https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt)（[精度](../precision/qwen4-35b-a3b.md#stq-包)）：
+STQ-Trellis（`PAIR1`、`experts.layout` v8）包直接从 BF16 应用 Hadamard 旋转的网格编码与每专家混合码率分配（1.50 至 4.00 bpw）——在 4.00 bpw 达到与 `NVFP4` 相当或更好的质量、同时让 6–16 GB 层级以更小的显存占用保持相近的保真度——并保留发布包的 `dense_i8`、`head_i8`、`hc_fp8`、`IQ4_NL` PLE、DFlash 2、MTP 与视觉塔。发布于 [Hugging Face](https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt)（`v3` 五档阵容，[精度](../precision/qwen4-35b-a3b.md#stq-包)）：
 
 | 包 | 被路由专家平均 bpw | 专家显存 | 文件大小 | 目标 GPU 层级 |
 |---|---:|---:|---:|---|
-| `Qwen4-35B-A3B-STQ-3.000bpw-16GB.basalt` | 3.00 | 11.39 GiB | 26.56 GiB | 16 GB |
+| `Qwen4-35B-A3B-STQ-4.000bpw-24GB.basalt` | 4.00 | 15.15 GiB | 30.30 GiB | 16–24 GB+ |
+| `Qwen4-35B-A3B-STQ-3.000bpw-16GB.basalt` | 3.00 | 11.40 GiB | 26.55 GiB | 16 GB（100% 显存） |
 | `Qwen4-35B-A3B-STQ-2.750bpw-12GB.basalt` | 2.75 | 10.46 GiB | 25.62 GiB | 12 GB |
 | `Qwen4-35B-A3B-STQ-2.500bpw-8GB.basalt` | 2.50 | 9.52 GiB | 24.68 GiB | 8 GB |
+| `Qwen4-35B-A3B-STQ-2.000bpw-6GB-8GB.basalt` | 2.00 | 7.65 GiB | 22.80 GiB | 6–8 GB |
 
-KV 缓存之前，非专家的显存开销固定：带 DFlash 2 约 4.5 GiB、`--drafter mtp` 约 4.0 GiB；放不进卡的专家留在主机 RAM。`--ple-io direct`（默认）时主机 RAM 约 11.5–13.6 GiB；`--ple-io ram` 为 n-gram 表额外锁定 10.73 GiB。
+KV 缓存之前，非专家的显存开销固定：带 DFlash 2 约 4.5 GiB、`--drafter mtp` 约 4.0 GiB；放不进卡的专家留在主机 RAM。`--ple-io direct`（默认）时 `10.73 GiB` 的 n-gram 表留在 NVMe 上（额外 RAM/显存 `0 GiB`）；`--ple-io ram` 把它锁进主机 RAM。
 
-EXL3/STQ 包只在单 GPU 上运行（`--gpu-mode peer` 与 `split` 在启动时被拒绝）：
+EXL3/STQ 包只在单 GPU 上运行（`--gpu-mode peer` 与 `split` 在启动时被拒绝；fp16 评分的质量数字与 int8 服务示例见[精度](../precision/qwen4-35b-a3b.md#stq-包)）：
 
 ```sh
-bin/basalt serve Qwen4-35B-A3B-STQ-3.000bpw-16GB.basalt --kv nvfp4 --max-context 262144 --ple-io direct --vision dynamic
-bin/basalt serve Qwen4-35B-A3B-STQ-2.750bpw-12GB.basalt --kv nvfp4 --max-context 131072 --ple-io direct --vision dynamic
-bin/basalt serve Qwen4-35B-A3B-STQ-2.500bpw-8GB.basalt --kv nvfp4 --max-context 32768 --drafter mtp --ple-io direct --vision dynamic
+bin/basalt serve Qwen4-35B-A3B-STQ-4.000bpw-24GB.basalt --kv int8 --max-context 262144 --ple-io direct --vision dynamic
+bin/basalt serve Qwen4-35B-A3B-STQ-3.000bpw-16GB.basalt --kv int8 --max-context 262144 --ple-io direct --vision dynamic
+bin/basalt serve Qwen4-35B-A3B-STQ-2.750bpw-12GB.basalt --kv int8 --max-context 131072 --ple-io direct --vision dynamic
+bin/basalt serve Qwen4-35B-A3B-STQ-2.500bpw-8GB.basalt --kv int8 --max-context 32768 --drafter mtp --ple-io direct --vision dynamic
+bin/basalt serve Qwen4-35B-A3B-STQ-2.000bpw-6GB-8GB.basalt --kv int8 --max-context 32768 --drafter mtp --ple-io direct --vision dynamic
 ```
 
 ## 架构
@@ -47,7 +51,9 @@ bin/basalt serve Qwen4-35B-A3B-STQ-2.500bpw-8GB.basalt --kv nvfp4 --max-context 
 包指名其聊天协议（`tokenizer.chat_protocol = qwen4`），服务器用 Qwen 自家的编码器（`encoding_qwen4.py`，在 `serve/models/qwen4_encoding.py`）而非兼容性 Jinja 模板渲染对话：工具 schema、其自身角色中的工具结果，以及 system 轮中的推理档位（`xhigh`、`high`、`low`、`off`）。
 服务器若无法从包的元数据识别 Qwen4 协议且包无聊天模板，会报告其使用随包的兼容模板。协议也可从包的 pre-tokenizer 推断。
 开思考时，该模板默认 `xhigh` 推理档位；Qwen4 编码器默认 `high`。
-提示词按段分词，如同模型的分词器读编码器的输出：消息文本是数据（其中的控制标签保持为文本），且没有 token 横跨两段。回复按 token id 读取，如同模型自己的解析器：只有控制 token `</think>`、`<tool_call>` 与 `</tool_call>` 结束思考或开启与关闭调用，故写成普通文本的相同字符（关于工具调用的散文）保持为文本。生成在 `<|im_end|>` 与 `<|endoftext|>` 上都会停止。采样默认值是检查点的 `generation_config.json`（temperature 1.0、top-p 0.95、top-k 20）；请求字段优先。
+提示词按段分词，如同模型的分词器读编码器的输出：消息文本是数据（其中的控制标签保持为文本），且没有 token 横跨两段。回复按 token id 读取，如同模型自己的解析器：只有控制 token `</think>`、`<tool_call>` 与 `</tool_call>` 结束思考或开启与关闭调用，故写成普通文本的相同字符（关于工具调用的散文）保持为文本。请求不提供工具时（包括 `tool_choice: "none"`），即使是用控制 token 写的调用也作为文本留在思考或回答里。启用工具时，写在思考内部的调用在思考于它之上结束时运行；如果思考在调用之后继续，该调用作为文本留在思考里。生成在 `<|im_end|>` 与 `<|endoftext|>` 上都会停止。采样默认值是检查点的 `generation_config.json`（temperature 1.0、top-p 0.95、top-k 20）；请求字段优先。
+
+`reasoning_effort: "none"` 时，提示词关闭思考块。模型随后写的任何解释出现在 `content` 里。解析器不能凭措辞区分解释与引用。要一个单独的推理通道，试 `"low"` 并在解析前校验回答。
 
 ## 图像与视频
 
@@ -65,7 +71,7 @@ bin/basalt serve Qwen4-35B-A3B-STQ-2.500bpw-8GB.basalt --kv nvfp4 --max-context 
 | `--max-context` | 默认 8,192，至多 1,048,576。 |
 | `--drafter`、`--spec` | `dflash2`（默认）或 `mtp`；`--spec` 默认 8，`0` 关草稿（[草稿](#草稿)）。 |
 | `--max-running` | 同时运行的最多请求数，1 至 64，默认 1（连续批处理：每槽的单元与状态来自 KV 池；批量窗口按 N 定尺寸）。 |
-| `gpu`、`gpu-mode`、`gpu-share` | 卡与它们的协同：`peer` 与 `split` 同 Flash-Next，另有服务器的 `pool`（每卡一个引擎）。默认一块卡。 |
+| `gpu`、`gpu-mode`、`gpu-share` | 卡与它们的协同：`peer` 与 `split` 同 Flash-Next，服务器的 `tensor`（两块卡、每一层在它们之间拆分）与 `pool`（每卡一个引擎）。默认一块卡。 |
 | `--vision`、`--video-max-tokens` | 图像与视频（[图像与视频](#图像与视频)）。 |
 
 ```sh
@@ -79,6 +85,7 @@ bin/basalt serve Qwen4-35B-A3B-NVFP4.basalt --kv int8 --max-context 262144 --ple
 - **上下文：** `--max-context`，默认 8,192，至多 1,048,576。`--kv` 默认 `fp16`；`int8`（推荐）或 `nvfp4`。1,048,576 单元时 `--kv nvfp4` 让每个专家都留在显存（RTX 5090、NVFP4 包）。`--kv-resident N` 把 N 个单元留在显存、其余在钉住的 RAM（[KV 缓存格式](#kv-缓存格式)）。
 - **槽：** 默认一次一个请求，除非 `--max-running N` 要求至多 64；每槽的单元与循环状态来自 KV 池（[运行](../running.md#并发请求)）。超出槽数的请求排队，池有空间时准入。`--kv-pool N` 或 `full` 从启动结束起兜住池中这么多 KV。
 - **多卡：** 引擎是 Flash-Next 的，故 `gpu-mode peer`（至多 4 卡上的专家与提示词层）与 `split`（至多 8）用同样的参数。副卡还接住弹性 KV 从主卡挤掉的专家：它在主卡缺的专家之外剩余的空间里放主卡最冷专家的副本，于是长上下文的 KV 不会把那些专家移到 CPU（[GPUs](../configuration/gpus.md#peer-模式)）。DFlash 2 草稿器在副卡旁与层拆分时都像单卡一样运行（拆分时它坐在主卡上、经映射的主机内存读被抽取的层）。服务器的 `gpu-mode pool` 每卡跑一个单卡引擎，各需容纳模型与其 KV 缓存的空间，`--max-running` 按卡（[GPUs](../configuration/gpus.md#请求池化)）。
+- **张量模式：** `gpu-mode tensor` 把每一层与每个专家拆分在两块卡之间（[GPUs](../configuration/gpus.md#张量模式)）。
 
 两块 250 W 的 16 GiB RTX 5070 Ti 上，v0.7.2 的原版 NVFP4 包读一个 519,647-token 的冷提示词为 13,389 tok/s，当时 worker 记录了 `do not fit CUDA1's slots; read on CUDA0`。副卡有更多专家槽后，worker 分给它第 20–39 层、同一提示词读到 24,067 tok/s。同样 524,288-token 容量下三次配对运行中，首个内容的中位时间从 39.27 降到 21.75 s。GPU 顺序、专家放置、n-gram 驻留与草稿设置一起变了。另一项原生解码对比中，对话与结构化输出分别提高 4.0% 与 15.2%，散文降低 2.6%。
 [两种配置、逐次测量与复现步骤](https://github.com/jemo19/basalt/tree/5ecca56057ccebaf23d373755b5a5ff0f76513e1)

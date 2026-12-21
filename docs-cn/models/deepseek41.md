@@ -1,6 +1,6 @@
 # DeepSeek-V4.1-Flash
 
-> 译自 [docs/models/deepseek41.md](../../docs/models/deepseek41.md)｜基线 commit `8d0e110fe`（2026-12-17 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/deepseek41.md](../../docs/models/deepseek41.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 运行命令与任何模型相同：`basalt serve PACK`。它与其他模型支持的对比：[模型](index.md)。舍入与质量：[精度](../precision/deepseek41.md)。
 
@@ -36,7 +36,18 @@ python3 tools/convert/convert.py --checkpoint DeepSeek-V4.1-Flash-1214 --stream-
 
 ### 社区 STQ 包
 
-STQ-Trellis（`PAIR1`、`experts.layout` v8）包把每个被路由专家单独量化在 1.50 至 4.00 bpw 之间，同时保留 Q8_0 主干、Q6_K 输出 head、Q5_K Engram 表（从磁盘读）、Q8_0 DSpark 草稿器与视觉投影器。发布于 [Hugging Face](https://huggingface.co/florian862-art/DeepSeek-V4.1-Flash-1017-STQ-Basalt)（[精度](../precision/deepseek41.md#每个阶段在哪里舍入)）：
+STQ-Trellis（`PAIR1`、`experts.layout` v8）包使用 Hadamard 旋转的网格编码与每专家混合码率分配（1.50 至 4.00 bpw）来降低加载的 RAM + 显存占用、同时把 KLD 保持得低（实测的 WikiText-2 KLD 与尺寸见[精度](../precision/deepseek41.md#1214-stq-包)）。
+
+**1214 检查点包** —— 直接从 `deepseek-ai/DeepSeek-V4.1-Flash-1214` 量化，保留原生 `MXFP8/BF16` 主干、`BF16` 视觉投影器、`Q8_0` DSpark 草稿器与 `Q6_K` Engram 表（`150.2 GiB`，经 `--ple-io direct` 从 NVMe 直接流式读、`0 GiB` RAM）。发布于 [Hugging Face](https://huggingface.co/florian862-art/DeepSeek-V4.1-Flash-1214-STQ-Basalt)（[精度](../precision/deepseek41.md#1214-stq-包)）：
+
+| 包 | 被路由专家平均 bpw | 磁盘 *（含 `150.2 GiB` Engram）* | 加载（RAM + 显存） | 目标系统 RAM |
+|---|---:|---:|---:|---|
+| `DeepSeek-V4.1-Flash-1214-STQ-3.250bpw.basalt` | 3.25 | 374.4 GiB | ~217 GiB | 256 GB+ / 多 GPU |
+| `DeepSeek-V4.1-Flash-1214-STQ-2.750bpw.basalt` | 2.75 | 342.8 GiB | ~185 GiB | 192 至 256 GB |
+| `DeepSeek-V4.1-Flash-1214-STQ-2.250bpw.basalt` | 2.25 | 311.1 GiB | ~154 GiB | 192 GB |
+| `DeepSeek-V4.1-Flash-1214-STQ-1.750bpw.basalt` | 1.75 | 279.5 GiB | 122.1 GiB | 128 至 192 GB（Linux） |
+
+**1017 检查点包** —— Q8_0 主干、Q6_K 输出 head、Q5_K Engram 表（从磁盘读）、Q8_0 DSpark 草稿器与视觉投影器。发布于 [Hugging Face](https://huggingface.co/florian862-art/DeepSeek-V4.1-Flash-1017-STQ-Basalt)（[精度](../precision/deepseek41.md#对-bf16-参考)）：
 
 | 包 | 被路由专家平均 bpw | 磁盘 | 加载（RAM + 显存） | 系统 RAM |
 |---|---:|---:|---:|---|
@@ -46,9 +57,9 @@ STQ-Trellis（`PAIR1`、`experts.layout` v8）包把每个被路由专家单独�
 在单 GPU、两块 GPU 的 `split` 模式（对称组合）、或两块以上 GPU 的 `peer` 模式（非对称组合或 3 卡以上）下运行：
 
 ```sh
-bin/basalt serve DeepSeek-V4.1-Flash-1017-STQ-1.75bpw-Q8Trunk.basalt
-bin/basalt serve DeepSeek-V4.1-Flash-1017-STQ-1.75bpw-Q8Trunk.basalt --gpu 0,1 --gpu-mode split
-bin/basalt serve DeepSeek-V4.1-Flash-1017-STQ-1.75bpw-Q8Trunk.basalt --gpu 0,1 --gpu-mode peer
+bin/basalt serve DeepSeek-V4.1-Flash-1214-STQ-2.250bpw.basalt --ple-io direct
+bin/basalt serve DeepSeek-V4.1-Flash-1214-STQ-2.250bpw.basalt --gpu 0,1 --gpu-mode split --ple-io direct
+bin/basalt serve DeepSeek-V4.1-Flash-1214-STQ-2.250bpw.basalt --gpu 0,1 --gpu-mode peer --ple-io direct
 ```
 
 ## 内存
@@ -81,6 +92,12 @@ bin/basalt serve DeepSeek-V4.1-Flash-1017-STQ-1.75bpw-Q8Trunk.basalt --gpu 0,1 -
 - 不足 48 token 的短提示词与分块尾部在热的显存专家层级旁边经批量解码窗口运行、不借贷它（`lends=0`），避免短多轮或 agentic 追问上的层级淘汰与补员开销。
 - `--no-prompt-skip` 让每一行过每一层。没有它时，距读取末尾超过 2,668 个位置的行在第 20 层停下（数学相同；舍入不同；[精度](../precision/deepseek41.md#提示词跳过)）。
 - 以持有的 token（或检查点）开始的下一轮只读新的尾部。`done` 行的 `pp=N/Mc` 显示保住了多少 token。
+
+## 工具调用
+
+提供了工具时，服务器丢弃第一个参数没有外层调用的 DSML 调用块。块之后的文本仍然可见。无法识别的打开标记仍可能作为文本到来。绝不要执行从散文里提取的工具语法。使用 API 的结构化调用并校验工具名与参数。
+
+`tool_choice: "required"` 只用于必须调用工具的轮次。自动选择时，散文仍是合法的。设 `strict: true` 在工具语法关闭时把它打开；它已经开着时不再加第二套语法。`--force-call-on-reopen` 适用于基于块的思考方言，在这里没有作用。
 
 ## 草稿
 

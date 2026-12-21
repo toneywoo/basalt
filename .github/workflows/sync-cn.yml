@@ -1,0 +1,63 @@
+name: sync-cn
+
+# 只手动触发（Actions 页面 → sync-cn → Run workflow，选 cn 分支）。
+# 不用 schedule：fork 的定时任务只读默认分支（main）上的 workflow，
+# 而本文件按决定放在 cn 分支上。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: cn
+          fetch-depth: 0
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Fetch upstream main
+        run: |
+          git remote add upstream https://github.com/jesdga95/basalt.git
+          git fetch upstream main
+
+      - name: Report upstream docs changes
+        run: |
+          base=$(git merge-base HEAD upstream/main)
+          changed=$(git diff --name-only "$base" upstream/main -- docs/ README.md)
+          if [ -n "$changed" ]; then
+            {
+              echo "## ⚠️ 上游 docs/ 或 README.md 有改动，docs-cn/ 译文可能过时"
+              echo
+              echo '```'
+              echo "$changed"
+              echo '```'
+              echo
+              echo "同步完成后需对照这些文件核查中文译文（当前基线 commit f720cb064）。"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "上游 docs/ 与 README.md 无改动，译文与基线保持同步。" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Merge upstream/main into cn
+        run: |
+          if ! git merge --no-edit upstream/main; then
+            {
+              echo "## ❌ 合并冲突"
+              echo
+              echo "docs-cn/ 是纯新增目录，理论上不与上游冲突；若出现冲突请手动解决："
+              echo "git fetch upstream && git checkout cn && git merge upstream/main"
+            } >> "$GITHUB_STEP_SUMMARY"
+            git merge --abort || true
+            exit 1
+          fi
+
+      - name: Push cn
+        run: git push origin HEAD:cn

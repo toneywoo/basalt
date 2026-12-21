@@ -1,6 +1,6 @@
 # 加入模型
 
-> 译自 [docs/architecture/adding-a-model.md](../../docs/architecture/adding-a-model.md)｜基线 commit `97a24c2`（2026-12-16 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/architecture/adding-a-model.md](../../docs/architecture/adding-a-model.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 模型住在 `src/models/<arch>/` 与 `include/basalt/models/<arch>/`。共享代码从不点名它（`tools/check_model_layering.sh` 检查这一点）。
 
@@ -17,7 +17,7 @@
 
 然后路由器需要一个配置条目。服务器里没有东西点名模型。
 
-它在 [models.json](../../docs/models/models.json) 里的条目（以它的注册表条目命名，见下）说明它支持什么：`type`（`moe` 或 `dense`）、`maxContext`（训练长度）、`input`（`text`、`image`、`video`、`audio`）、`maxGpus`（任何 `gpu-mode` 接受的卡数上限）、`expertsInRam`、`pack`（一个 Hugging Face URL 或 `null`）与 `guide`。
+它在 [models.json](../../docs/models/models.json) 里的条目（以它的注册表条目命名，见下）说明它支持什么：`type`（`moe` 或 `dense`）、`maxContext`（训练长度）、`input`（`text`、`image`、`video`、`audio`）、`maxGpus`（任何 `gpu-mode` 接受的卡数上限）、`expertsInRam`、`pack`（一个 Hugging Face URL 或 `null`）与 `guide`。带包的条目还有 `recommend`：`kv`（模型接受的 `--kv` 值、按尝试的顺序）与 `context`（至多 `maxContext`）。条目还可以有 `successor`、替换它的那个更新模型的 id（同样的 `type`、带包）：推荐模型的工具在 successor 可运行时优先选 successor。
 
 ## 核心为一个会话持有什么
 

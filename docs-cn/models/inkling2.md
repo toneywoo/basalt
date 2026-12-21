@@ -1,6 +1,6 @@
 # Inkling 2 Mini
 
-> 译自 [docs/models/inkling2.md](../../docs/models/inkling2.md)｜基线 commit `8d0e110fe`（2026-12-17 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/inkling2.md](../../docs/models/inkling2.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Thinking Machines Lab 的 Inkling 2 Mini（Apache-2.0）。运行命令与任何模型相同：`basalt serve PACK`。它与其他模型支持的对比：[模型](index.md)。舍入与质量：[精度](../precision/inkling2.md)。
 
@@ -31,6 +31,8 @@ Thinking Machines Lab 的 Inkling 2 Mini（Apache-2.0）。运行命令与任何
 - **视觉：** 23 层 ViT 按其自身尺寸读图，补到 40 像素的倍数；每 40 x 40 单元一个 token。
 
 ## 内存
+
+从主卡溢出的全部专家在加载时需要页锁定的物理 RAM。那个分配没有文件 backing 的回退。GPU 计划在已知时把溢出量对着可用 RAM 检查。CUDA 仍可能因驱动限制钉住页而拒绝一个更小的分配。增大页面文件增加承诺容量、但不增加物理 RAM。释放显存可以减小溢出。
 
 - **单卡。** 主卡持有权重：稠密 1.10 GiB、专家 14.71 GiB、草稿器 0.48 GiB。token 嵌入（0.86 GiB）留在页锁定 RAM，卡收集其行。两块卡：[peer 或 split](#两块卡)。
 - **上下文：** `--max-context` 从 1,024 至 1,048,576，默认 8,192。

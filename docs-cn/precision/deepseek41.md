@@ -1,6 +1,6 @@
 # DeepSeek-V4.1-Flash 精度
 
-> 译自 [docs/precision/deepseek41.md](../../docs/precision/deepseek41.md)｜基线 commit `97a24c2`（2026-12-16 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/deepseek41.md](../../docs/precision/deepseek41.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 DeepSeek 在哪里舍入以及它的输出如何比较。指南：[DeepSeek](../models/deepseek41.md)。
 方法：[质量套件](quality-suite.md)（首选）。本页上的 KLD、PPL 与 top-1 数字是用 [wikitext KLD](quality.md#wikitext-kld) 测的。
@@ -162,6 +162,25 @@ FP16 张量核上的解码稀疏 MQA（`--kv fp8` 与 `--kv fp16`）同样对着
 ```sh
 basalt-bench --model DeepSeek-V4.1-Flash-1214-UD-IQ1_M.basalt --gpu 0,1 --gpu-mode peer --kv fp8 --kld 100 --kld-base dsv41-bf16-base.kld
 basalt-bench --model DeepSeek-V4.1-Flash-1214-UD-IQ1_M.basalt --gpu 0,1 --gpu-mode peer --kv fp8 -t conv,struct,prose --seed 1
+```
+
+### 1214 STQ 包
+
+社区 [1214 STQ-Trellis `v8` 包](https://huggingface.co/florian862-art/DeepSeek-V4.1-Flash-1214-STQ-Basalt)直接从 `deepseek-ai/DeepSeek-V4.1-Flash-1214` 量化，同时保留原生 `MXFP8/BF16` 主干、`BF16` 视觉投影器、`Q8_0` DSpark 草稿器与 `Q6_K` Engram（`--ple-io direct`）。在 `basalt-bench --kld 100 --kv fp16`（`25,500` 行 WikiText-2）上对着原生 `DeepSeek-V4.1-Flash-1214` 参考（`base PPL 2.800`，与上面 base PPL 为 `2.731` 的 `1017 BF16` 参考分开）零溢出评分：
+
+| 包 | 平均 bpw | 加载（RAM + 显存） | PPL | KLD 均值 | KLD 中位 | KLD p99 | Top-1 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `DeepSeek-V4.1-Flash-1214-STQ-3.250bpw.basalt` | 3.250 | ~217 GiB | 2.8472 | 0.0308 | 0.0054 | 0.33 | 94.25% |
+| `DeepSeek-V4.1-Flash-1214-STQ-2.750bpw.basalt` | 2.750 | ~185 GiB | 2.9255 | 0.0519 | 0.0092 | 0.55 | 92.76% |
+| `DeepSeek-V4.1-Flash-1214-STQ-2.250bpw.basalt` | 2.250 | ~154 GiB | 2.9730 | 0.0912 | 0.0164 | 1.02 | 90.55% |
+| `DeepSeek-V4.1-Flash-1214-STQ-1.750bpw.basalt` | 1.750 | 122.1 GiB | 3.1752 | 0.1875 | 0.0398 | 1.97 | 85.92% |
+
+在对着原生 `1214` 的另外 10 个领域的在策略评估上（编码、工具调用、长上下文、推理、多语言与聊天；完整的领域分解在 [Hugging Face 模型卡](https://huggingface.co/florian862-art/DeepSeek-V4.1-Flash-1214-STQ-Basalt)），四个档位分别得 `97.44%`（`0.0117` KLD）、`96.71%`（`0.0185`）、`95.35%`（`0.0356`）与 `93.06%`（`0.0765`）的 top-1，16k-token 生成检查中 `0` 次严重循环（循环守卫关、含贪心 `T=0`），并核验了实时的 `--vision dynamic` 与并行工具调用。
+
+用下面命令复现任意档位的 WikiText-2 KLD 行：
+
+```sh
+basalt-bench --model DeepSeek-V4.1-Flash-1214-STQ-3.250bpw.basalt --kv fp16 --ple-io direct --kld 100 --kld-base dsv41-1214-base.kld
 ```
 
 ## 有损路由标志

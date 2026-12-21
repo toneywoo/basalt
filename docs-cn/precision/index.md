@@ -1,6 +1,6 @@
 # 精度
 
-> 译自 [docs/precision/index.md](../../docs/precision/index.md)｜基线 commit `6e8f36f`（2026-12-19 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/index.md](../../docs/precision/index.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 每个模型有一页说明它用什么计算、每种舍入花什么代价。方法是共享的：[质量套件](quality-suite.md)。
 
@@ -17,6 +17,7 @@
 - [Gemma 4](gemma4.md)：权重、各阶段、注意力缓存、对 BF16 参考的质量（含 CPU 专家）。
 - [ERNIE-5.5-Flash](ernie55.md)：权重、各阶段、HCA/MLA-DSA 注意力缓存、草稿与有损路由标志。
 - [Mistral 5 Nano](mistral5.md)：包的各部分格式（发布的 MXFP4 专家逐位一致、MXFP8 投影）、提示词与解码舍入、对着 float32 参考的图像编码器，以及按种类对 vLLM BF16 参考的质量。
+- [Muse Glimmer 1.5](museglimmer.md)：NVFP4 与稠密 STQ（`PAIR1`）权重、解码与提示词舍入、KV 缓存，以及对着它的 BF16 参考的质量。
 - [GLM-5.3-Flash](../models/glm-5-3-flash.md)：它用什么计算、每种舍入花什么代价，在其指南而非专门的一页里——对 BF16 基的质量、引擎对着读同样 IQ1_S 字节的 llama.cpp 的实测，以及包在两者旁边的张量审计（[奇偶](../models/glm-5-3-flash.md#一致性)、[对 BF16 参考](../models/glm-5-3-flash.md#对-bf16-参考)）。
 - [质量如何测量](quality.md)：套件简介、有损路由标志、贪心一致性与 wikitext KLD（它的 BF16 基与复现命令）。
 - [质量套件](quality-suite.md)：质量测量。聊天对话上的一份存储 BF16 参考，按 KLD、top-1 与 PPL 比率打分、带对话自助法误差条，配对 A/B 与一个冒烟切片。

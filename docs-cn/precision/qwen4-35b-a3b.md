@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B 精度
 
-> 译自 [docs/precision/qwen4-35b-a3b.md](../../docs/precision/qwen4-35b-a3b.md)｜基线 commit `b8ff2114e`（2026-12-18 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/qwen4-35b-a3b.md](../../docs/precision/qwen4-35b-a3b.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Qwen4-35B-A3B 的 `qwen4exp` 包对 BF16 模型花什么代价。每个阶段在哪里舍入是 Flash-Next 的
 （[计算细节](qwen38-flash-next.md#每个阶段在哪里舍入)）、按本模型的宽度；方法是
@@ -38,6 +38,33 @@ Qwen4-35B-A3B 的 `qwen4exp` 包对 BF16 模型花什么代价。每个阶段在
 | MTP 草稿器 | Q8_0 与 BF16 稠密；Q2_0 专家 |
 | DFlash 2 草稿器 | fc、q、k、v、o、gate、up、down Q8_0；卷积的 kernel 投影与选择器 BF16（仅草稿：目标验证每个草稿） |
 | KV 缓存 | fp16（默认）、int8 或 nvfp4（经 FWHT-256 旋转、然后 E2M1 码带每 16 值一个 E4M3 规模；[KV 缓存](#kv-缓存)）；`k8v4` 与 `k8v5` 被接受、在本模型上未测 |
+
+## 张量模式
+
+`--gpu-mode tensor`（[GPU](../configuration/gpus.md#张量模式)）把每个产物拆在两块卡之间并把两半加总：
+
+- **加总在哪里舍入：** 每卡的半个产物保持 FP32；两者先加卡 0 的、再一次性舍入到 BF16，
+  而一块卡把整个产物舍入一次。提示词半层的和按列拆分：每卡加总它那一半的每一行并把
+  BF16 结果发给另一卡，所以两卡持有同样的位。
+- **激活规模：** 输入行在两块卡之间拆分的产物（GDN 的输出 norm、QSA 的 o 投影、
+  共享专家的 down 产物、被路由专家的 down 输入）从整行的 amax 取每行的 int8 或 FP4
+  规模、在卡间交换，所以它的码是一块卡的码。
+- **什么不同：** 两个半片以与一块卡的 kernel 不同的顺序拆分每个产物的点积，所以第一次
+  加总的少数元素相差一个 BF16 ulp，后来的层像任何重排序一样带着那个差别。
+  每个复制的步骤在两卡上逐位相同。
+
+对解码夹具与 3,800-token 提示词夹具 `k38` 的强制 KL，对着单独的 RTX 5090（每个专家都在
+显存）、`--kv int8`、经主机内存的 RTX 5090 + RTX 5060 Ti，每块卡轮流列在前面：
+
+| 夹具 | 张量、5090 先 | 张量、5060 Ti 先 | 5060 Ti 单独 | 5090、第 0 层推一个 BF16 ulp |
+| --- | ---: | ---: | ---: | ---: |
+| `k38`（提示词路径） | 0.026 | 0.023 | 0.041 | 0.233 |
+| `conv`（解码） | 0.030 | 0.024 | 0.044 | |
+| `prose`（解码） | 0.017 | 0.018 | 0.026 | |
+| `struct`（解码） | 0.031 | 0.028 | 0.027 | |
+
+单独的 5060 Ti 只放得下约三分之二的专家；它的解码以 8 位激活在 CPU 上算其余的，
+所以一块 16 GB 卡单独是另一条路线上的参考，而张量模式把每个专家放在 GPU 上。
 
 ## 对 BF16 的质量
 
@@ -179,31 +206,41 @@ Qwen 的 FP8 检查点（[Qwen/Qwen4-35B-A3B-FP8](https://huggingface.co/Qwen/Qw
 ## EXL3 包
 
 RTX 5080 16 GB（功率限制 396 W）上 6.08 bpw 的 [EXL3 包](../model-file/qwen4-35b-a3b.md#qwen4-35b-a3b-exl3-包)、
-按 BASE。KLD 是 [wikitext KLD](quality.md#wikitext-kld) 门槛、100 块、对着 Unsloth 的 Q8_0 GGUF、它自己的 n-gram 表
-是 GGUF 路线的；EXL3 舍入在两者中相同、所以差是 n-gram 表。± 是块上的 95% 区间。
+按 n-gram 表。KLD 是 [wikitext KLD](quality.md#wikitext-kld) 门槛、100 块、对着 Unsloth 的 Q8_0 GGUF、它自己的 n-gram 表
+是 Q8_0 的；EXL3 舍入在全部三者中相同、所以差是 n-gram 表。± 是块上的 95% 区间。
 
-| BASE | 包 | n-gram 表 | KLD、草稿关 / DFlash 2 | 相同 top-1、草稿关 / DFlash 2 |
+| n-gram 表 | 来自 | 包 | KLD、草稿关 / DFlash 2 | 相同 top-1、草稿关 / DFlash 2 |
 |---|---|---|---|---|
-| 发布的包 | 39.0 GiB | IQ4_NL、10.7 GiB | 0.0360 ± 0.0023 / 0.0357 ± 0.0021 | 92.30% / 92.17% |
-| 从 GGUF 的 Q8_0 包 | 48.6 GiB | Q8_0、20.3 GiB | 0.0321 ± 0.0021 / 0.0314 ± 0.0018 | 92.50% / 92.84% |
+| `EXL3R_8`、19.4 GiB | 检查点 | 47.7 GiB、以发布的包为 BASE | 0.0316 ± 0.0019 / 0.0316 ± 0.0020 | 92.49% / 92.52% |
+| IQ4_NL、10.7 GiB | 发布的包 | 39.0 GiB | 0.0360 ± 0.0023 / 0.0357 ± 0.0021 | 92.30% / 92.17% |
+| Q8_0、20.3 GiB | GGUF | 48.6 GiB | 0.0321 ± 0.0021 / 0.0314 ± 0.0018 | 92.50% / 92.84% |
 
-在同样块上配对，IQ4_NL 表在草稿关时加 0.0040 ± 0.0013 KLD。不带草稿的解码相同：
-短提示词 180 与 179 tok/s、126K token 后 162 与 162。带 DFlash 2 时 Q8_0 表的草稿更常被
-接受（70% 对 66%）：短提示词 252 对 242 tok/s；126K token 后两者是 205-209 tok/s、在
-运行间噪声内。解码是温度 0 的 800 个 token、每个包两次运行、在一个构建上按 ABBA 次序、
+在同样块上以草稿关配对，`EXL3R_8` 比 Q8_0 表低 0.0005 ± 0.0009 KLD、比 IQ4_NL 低
+0.0045 ± 0.0011。不带草稿的解码对全部三者相同：短提示词 179-180 tok/s、126K token 后
+161-163。带 DFlash 2 时 `EXL3R_8` 从短提示词解码 236 tok/s、IQ4_NL 是 243、Q8_0 是 256
+（草稿接受 65%、66% 与 71%）；126K token 后三者都是 200-208 tok/s、在运行间噪声内。
+解码是温度 0 的 800 个 token、每个包两次运行、在一个构建上按 ABCCBA 次序、
 同样的专家放置。
 
 ### STQ 包
 
-STQ 包是选装的、对着发布的 NVFP4 包花 KLD 与 top-1 精度、换来更小的被路由专家显存占用。社区的 [STQ-Trellis `v8` 包](https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt)
-保留发布的包的非专家权重（`dense_i8`、`head_i8`、`hc_fp8`、`IQ4_NL` PLE、DFlash 2、MTP）并在单块 GPU 上直接从 BF16 按专家把被路由专家量化为 PAIR1 格式（1.50 到 4.00 bpw）。整个[质量套件](quality-suite.md)上测（`417` 条对话、`205,459` 条助手行、[jesdga/basalt-quality-v2](https://huggingface.co/datasets/jesdga/basalt-quality-v2) 里同一 BF16 参考、`--quality-max-context 36864`、`--kv int8`、`--ple-io ram`、300 W 的单块 RTX 5070 Ti 16 GB）：
+社区的 [STQ-Trellis `v8` 包](https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt)（`v3` 阵容）
+保留发布的包的非专家权重（`dense_i8`、`head_i8`、`hc_fp8`、`IQ4_NL` PLE、DFlash 2、MTP）并在单块 GPU 上直接从 BF16 按专家把被路由专家量化为 PAIR1 格式（2.00 到 4.00 bpw）。在 `4.000 bpw`，STQ 对着发布的 NVFP4 包在 KLD（`0.0628` 对 `0.0721`）与被路由专家显存占用（`15.15` 对 `16.88 GiB`）上都更好，而 `2.000–3.000 bpw` 层级拿 KLD 换 `6–16 GB` 的单卡占用。用 `--kv fp16` 打分以把权重量化误差从 KV 缓存舍入中隔离出来（服务时[模型指南](../models/qwen4-35b-a3b.md#社区-stq-包)推荐 `--kv int8`），在整个[质量套件](quality-suite.md)上（`417` 条对话、`205,459` 条助手行、[jesdga/basalt-quality-v2](https://huggingface.co/datasets/jesdga/basalt-quality-v2) 里同一 BF16 参考）：
 
 | 包 | 平均 bpw | 专家 | KLD 均值 | KLD 中位 | KLD p99 | Top-1 | PPL 比率 |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 发布的 `NVFP4` 包（上） | ~4.5 | 16.88 GiB | 0.0721 ± 0.0037 | — | — | 93.71 ± 0.25% | 1.0473 |
-| `Qwen4-35B-A3B-STQ-3.000bpw-16GB.basalt` | 2.999 | 11.39 GiB | 0.1330 ± 0.0065 | 0.0009 | 2.120 | 91.22 ± 0.33% | 1.1190 ± 0.0064 |
-| `Qwen4-35B-A3B-STQ-2.750bpw-12GB.basalt` | 2.750 | 10.46 GiB | 0.1707 ± 0.0084 | 0.0014 | 2.668 | 90.00 ± 0.38% | 1.1656 ± 0.0088 |
-| `Qwen4-35B-A3B-STQ-2.500bpw-8GB.basalt` | 2.500 | 9.52 GiB | 0.2118 ± 0.0103 | 0.0018 | 3.202 | 88.78 ± 0.42% | 1.2210 ± 0.0119 |
+| `Qwen4-35B-A3B-STQ-4.000bpw-24GB.basalt` | 4.000 | 15.15 GiB | 0.0628 ± 0.0031 | 0.0004 | — | 94.03% | 1.0384 |
+| `Qwen4-35B-A3B-STQ-3.000bpw-16GB.basalt` | 3.000 | 11.40 GiB | 0.1117 ± 0.0055 | 0.0007 | — | 91.95% | 1.0928 |
+| `Qwen4-35B-A3B-STQ-2.750bpw-12GB.basalt` | 2.750 | 10.46 GiB | 0.1334 ± 0.0064 | 0.0009 | — | 91.14% | 1.1199 |
+| `Qwen4-35B-A3B-STQ-2.500bpw-8GB.basalt` | 2.500 | 9.52 GiB | 0.1656 ± 0.0080 | 0.0012 | — | 90.15% | 1.1584 |
+| `Qwen4-35B-A3B-STQ-2.000bpw-6GB-8GB.basalt` | 2.000 | 7.65 GiB | 0.2624 ± 0.0120 | 0.0027 | — | 87.32% | 1.2834 |
+
+对 `ref_qwen4_35b_assistant.safetensors` 复现任何一行用：
+
+```sh
+basalt-bench --model Qwen4-35B-A3B-STQ-4.000bpw-24GB.basalt --kv fp16 --ple-io ram --quality --quality-ref ref_qwen4_35b_assistant.safetensors --quality-max-context 36864 --quality-role assistant --quality-boot 2000
+```
 
 ### 原生 GGUF `UD-IQ4_XS`（融合 int8 v2 prefill 与 `Q4_K` 解码尾部）
 

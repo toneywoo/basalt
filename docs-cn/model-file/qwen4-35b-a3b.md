@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B 包
 
-> 译自 [docs/model-file/qwen4-35b-a3b.md](../../docs/model-file/qwen4-35b-a3b.md)｜基线 commit `b8ff2114e`（2026-12-18 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/model-file/qwen4-35b-a3b.md](../../docs/model-file/qwen4-35b-a3b.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 `Qwen4-35B-A3B-NVFP4.basalt` 从 Qwen 的官方 BF16 检查点（[Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)）与
 RadixArk 的 DFlash 2 块草稿器（[RadixArk/Qwen4-35B-A3B-Dflash2](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2)）构建。五步，
@@ -96,18 +96,19 @@ python3 tools/convert/convert.py --checkpoint Qwen4-35B-A3B --experts-mxfp8 0-39
 ## Qwen4-35B-A3B EXL3 包
 
 来自 ExLlamaV3 检查点（[Qwen4-35B-A3B-exl3](https://huggingface.co/turboderp/Qwen4-35B-A3B-exl3)，每个码率一个分支），
-如 [Flash-Next EXL3 包](qwen38-flash-next.md#flash-next-exl3-包)；分词器、聊天协议、草稿器、视觉与
-n-gram 表来自 BASE。BASE 要么是发布的包（不需要其他下载），要么是从 GGUF 转换的
-Q8_0 包（[Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF)），它给出 Q8_0 的 n-gram 表：
+如 [Flash-Next EXL3 包](qwen38-flash-next.md#flash-next-exl3-包)；分词器、聊天协议、草稿器与视觉
+来自 BASE，n-gram 表来自检查点（`--ngram-from-base` 时来自 BASE）。BASE 要么是发布的包
+（不需要其他下载），要么是从 GGUF 转换的 Q8_0 包
+（[Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF)）：
 
 ```sh
 hf download turboderp/Qwen4-35B-A3B-exl3 --revision 6.08bpw_h6_ng8 --local-dir exl3-608 --exclude "cal_trace.*"
 
 # BASE: the published pack
-python3 tools/convert/convert.py --sections-from Qwen4-35B-A3B-NVFP4.basalt --exl3 exl3-608 --ngram-from-base \
+python3 tools/convert/convert.py --sections-from Qwen4-35B-A3B-NVFP4.basalt --exl3 exl3-608 \
     --out Qwen4-35B-A3B-EXL3-6.08.basalt
 
-# or BASE: a Q8_0 pack from the GGUF, with the published pack's DFlash 2 drafter and vision
+# or BASE: a Q8_0 pack from the GGUF, with the published pack's DFlash 2 drafter and vision, and its Q8_0 n-gram table
 hf download unsloth/Qwen4-35B-A3B-GGUF --include "Q8_0/*" --local-dir gguf
 python3 tools/convert/convert.py --gguf gguf/Q8_0/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf --compat-bf16 \
     --sections-from Qwen4-35B-A3B-NVFP4.basalt --name "Qwen4-35B-A3B Q8_0" --out Qwen4-35B-A3B-Q8_0.basalt
@@ -115,12 +116,12 @@ python3 tools/convert/convert.py --sections-from Qwen4-35B-A3B-Q8_0.basalt --exl
     --out Qwen4-35B-A3B-EXL3-6.08.basalt
 ```
 
-发布的包作 BASE 给出它的 IQ4_NL n-gram 表（10.7 GiB、39.0 GiB 的包），GGUF 给出它的 Q8_0 表（20.3 GiB、
-48.6 GiB）；KLD 0.0360 对 0.0321，不带草稿的解码速度相同
+n-gram 表是检查点的 `ngram_embedding.safetensors`：128 值的 8 位 EXL3 行（`n_embd` 2048 / 16）、
+`EXL3R_8`、19.4 GiB。`--ngram-from-base` 改为保留 BASE 的：发布包的 IQ4_NL 表（10.7 GiB）或
+GGUF 的 Q8_0 表（20.3 GiB）。用检查点的 KLD 0.0316、IQ4_NL 的 0.0360、Q8_0 的 0.0321。三者
+不带草稿时解码速度相同；带 DFlash 2 时检查点的从短提示词起慢 3-8%
 （[精度](../precision/qwen4-35b-a3b.md#exl3-包)）。
 
-- 检查点的 `ngram_embedding.safetensors` 有 128 值的行（`n_embd` 2048 / 16）；引擎的 EXL3 n-gram 行
-  （`180 + K`）是 160，所以 `--ngram-from-base` 保留 BASE 的表。
 - 下载时不要把 `cal_trace.safetensors`（校准输入 id）放进来：转换器拒绝不是模型文件的
   非分片文件。
 - 发布的包把未用的 id 248077 及以上命名为 `<|reserved_token_n|>`，并把每个 `tiktoken.model`

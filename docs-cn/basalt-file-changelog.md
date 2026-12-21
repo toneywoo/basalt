@@ -1,6 +1,6 @@
 # `.basalt` 文件格式变更
 
-> 译自 [docs/basalt-file-changelog.md](../docs/basalt-file-changelog.md)｜基线 commit `aaec094`（2026-12-15 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [docs/basalt-file-changelog.md](../docs/basalt-file-changelog.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 版本是文件头里 magic 之后的 `u32`。引擎读版本 2 与 3；
 [模型文件](model-file.md)页描述当前那个。
@@ -39,10 +39,18 @@
   `0.125`-bpw 步进的 `1.50` 到 `4.00` bpw）、在与 EXL3 同样的 Hadamard-128 旋转 16 x 16 tile
   布局上、带无 LUT 的位算术码本（`tools/convert/stq_pack.py`）。v8 / PAIR1 之前的引擎
   拒绝这样的包。
+- **稠密 STQ `PAIR1`（`stq` 节与 `stq.layout`）、无版本变化：** 稠密模型（Muse Glimmer 1.5）把逐投影的
+  `STQ_PAIR1` blob 存在 `stq` 节下、类型 id `192..212`（`rate_n = 24..64`、1.50 到 4.00 bpw）、
+  带 `meta.stq` / `stq.layout` 元数据（[Muse Glimmer 1.5 包](model-file/museglimmer.md#stq-包)）。
+  稠密 STQ 支持之前的引擎拒绝这样的包。
 - **EXL3 n-gram 行类型、无版本变化：** 类型 `180 + K`（K = 1 到 8、每 160 值行 `2 + 20K`
   字节）的 `per_layer_token_embd.weight`、旁边是
   `per_layer_token_embd.head_bias`（F16、160 x 16）
   （[模型文件](model-file/qwen38-flash-next.md#flash-next-exl3-包)）。它们之前的引擎按类型拒绝这个表。
+  行宽是张量的 `ne0`（`2 + ne0 K / 8` 字节、偏置 `ne0` x 16）、即模型的 `n_embd` / 16：
+  Qwen4-35B-A3B 的行是 128 个值（[模型文件](model-file/qwen4-35b-a3b.md#qwen4-35b-a3b-exl3-包)）。
+  文件允许 16 的任意倍数；引擎按整的 32 值块读取、至多 160。v0.7.0 至 v0.7.2 按块几何
+  拒绝宽度不是 160 的表。
 - **张量类型 45、`NVFP4_PLANES`、无版本变化：** 作为码平面与 128 x 4-tile UE4M3 规模的 NVFP4（TMA
   布局；[模型文件](model-file/qwen38-27b.md#nvfp4_planes张量类型-45)）、FP32 规模是单独的 `<name>.scale`。Qwen3.8-27B
   包的 MLP 与 head 用它；引擎拒绝那个包较早的 ggml 块形式。

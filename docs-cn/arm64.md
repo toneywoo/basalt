@@ -1,6 +1,6 @@
 # Arm64 与集成 Blackwell GPU
 
-> 译自 [docs/arm64.md](../docs/arm64.md)｜基线 commit `b8ff2114e`（2026-12-18 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [docs/arm64.md](../docs/arm64.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 Basalt 为带计算能力 12.1 的集成 Blackwell GPU 的 Arm64 构建：Linux 上是 DGX Spark 的 GB10 与
 构建于它的机器；Windows on Arm 上是 RTX Spark 笔记本的 N1X。一个构建为一个 CPU 架构与一个计算
@@ -82,6 +82,15 @@ Windows 下 GPU 有自己的内存：NVIDIA 控制面板里定尺寸的一份保
 数字读作至多 NVML 的、它只计数保留。GPU 没有 DXGI 非本地预算：主机注册拿驱动
 授予的、如 Linux 上那样。
 
+集成 GPU 在设备内存里持有每一个被路由专家、且没有设置显式 `--resident-budget-gib` 时，
+规划器跳过把可出借的专家槽与自适应交换空位在主机 RAM 里复制一份（在缓存定尺寸之前
+只计费锁定的检查点池、而不是对着统一内存探测 `cudaHostAlloc`）。被逐出或出借的槽
+直接从映射的专家文件回填、而不是拷回主机 RAM 的家。集成 GPU 上省略 `--ple-io` 时，
+只有 n-gram 表、被路由专家（扣除任何为物理 RAM 专设的 carve-out 之后）、
+`--ram-reserve-mib` 与 6 GiB 安全边际都放得进可用物理 RAM 与剩余的 OS commit charge
+两者之内时，Basalt 才自动选 `--ple-io ram`；传 `--ple-io direct` 或 `--ple-io ram`
+总是优先。
+
 ## 基准
 
 NVML 读集成 GPU 的很少：没有功率限制、没有真实的 PCIe 链路，Linux 上也没有内存尺寸
@@ -91,7 +100,7 @@ NVML 读集成 GPU 的很少：没有功率限制、没有真实的 PCIe 链路�
 （`10x Cortex-A725 + 10x Cortex-X925`）；Windows 改为从注册表命名它（`NVIDIA RTX Spark N1X, 20 cores`）。一个
 `--community` 行把机器的统一内存（主机 RAM 加上操作系统排除的任何 carve-out）同时记录为 `ram_gib` 与 GPU 的
 `vram_gib`、并从 `--power-label W` 取它的功率、集成 GPU 上它要求这个标志
-（SoC 的限制是系统的、不是 GPU 的）、离散卡旁边拒绝它。
+（SoC 的限制是系统的、不是 GPU 的）、离散卡旁边拒绝它。只给数字。它必须取整为正的整数瓦数。
 
 ## 质量
 

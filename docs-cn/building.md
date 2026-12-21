@@ -1,4 +1,4 @@
-> 译自 [docs/building.md](../docs/building.md)｜基线 commit `6e8f36f`（2026-12-19 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [docs/building.md](../docs/building.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 # 构建与测试
 
@@ -22,7 +22,7 @@ Windows：[平台](platforms.md)。
 ## 服务器的 Python 环境
 
 `python_env` 目标是每次构建的一部分，它在源码树里跑 `uv sync --locked --inexact`：那里的 `.venv` 拿到
-`pyproject.toml` 点名的包、按 `uv.lock` 钉住的版本，机器没有 Python 3.12+ 时 uv 会装一个。`basalt serve`
+`pyproject.toml` 点名的包、按 `uv.lock` 钉住的版本，机器没有 Python 3.12-3.14 时 uv 会装一个。`basalt serve`
 用该解释器运行服务器。手动加进 `.venv` 的包留在原处。`pyproject.toml` 或 `uv.lock` 变化后、或 `.venv`
 被删后，构建会再跑一次它。
 

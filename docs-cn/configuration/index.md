@@ -1,6 +1,6 @@
 # 配置参考
 
-> 译自 [docs/configuration/index.md](../../docs/configuration/index.md)｜基线 commit `6e8f36f`（2026-12-19 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/index.md](../../docs/configuration/index.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 所有设置：服务器选项、引擎参数与采样字段。对速度与精度的影响：[运行](../running.md)、[精度](../precision/index.md)。
 
@@ -63,7 +63,7 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 | `alias` | entry only | 字符串 | 文件中的名字 | API 报告的模型名。 |
 | `host` | server | 地址 | `127.0.0.1` | 监听地址。`0.0.0.0` 服务整个网络；绝不于无 `api-key` 时使用。 |
 | `port` | server | 整数 | `8080` | TCP 端口。 |
-| `pool-spread` | server | 开关 | 关 | 在请求池里，没有会话 ID 的请求先按负载路由，提示词前缀匹配作平局裁决。 |
+| `pool-spread` | server | 开关 | 关 | 在请求池里，没有会话 ID 的请求先按负载路由（有空位且没在读提示词的副本优先），提示词前缀匹配作平局裁决。 |
 | `web-host` | server | 地址 | `127.0.0.1` | 页面的监听地址。需要 `web-port`。 |
 | `web-port` | server | 整数，非 `port` | 无（单端口） | 页面独占的端口。页面、其数据、`/status` 与模型控制监听在 `web-host`/`web-port`，客户端 API（`/v1/*`、Anthropic、Kobold、`/metrics`）监听在 `host`/`port`；每方对另一方的路由答 404，`/health` 两边都答，`api-key` 守护两边。省略时：一个端口服务一切。[运行](../running.md#页面独占端口--web-port) |
 | `api-key` | 命令行 | 字符串 | 无 | 在 `/v1/*` 上要求该 key（`Authorization: Bearer` 或 `x-api-key`）。仅命令行。 |
@@ -130,8 +130,9 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 | 设置 | Where | 类型、取值 | 默认 | 作用 |
 | --- | --- | --- | --- | --- |
 | `max-context` | entry or engine | token | 8192 | 最长上下文。每个槽都能用到。KV 缓存随之增长。 |
-| `kv` | entry or engine | Flash-Next 与 Qwen4-35B-A3B：`fp16`、`int8`、`nvfp4`、`k8v4`、`k8v5`（实验）；DeepSeek：`fp8`、`fp16`；Qwen3.8-27B：`fp16`、`int8`、`nvfp4`、`k8v5`（实验）；Qwen3.6-35B-A3B：`fp16`、`int8`、`nvfp4`、`k8v5`（实验）；Hy4-flash：`fp16`、`fp8`、`f32`；Inkling 2 Mini：`fp16`、`fp8`、`int8`、`nvfp4`；ERNIE-5.5-Flash：`fp8`、`fp16`；Gemma 4：`fp16`、`fp8`；Mistral 5 Nano：`fp8`、`int8` | Flash-Next `fp16`、Qwen4-35B-A3B `fp16`、DeepSeek `fp8`、Qwen3.8-27B `fp16`、Qwen3.6-35B-A3B `fp16`、Hy4-flash `fp16`、Inkling 2 Mini `fp16`、ERNIE-5.5-Flash `fp8`、Gemma 4 `fp16`、Mistral 5 Nano `fp8` | KV 存储。Qwen3.8-27B：单卡且非 `kv-resident` 时 `int8` 每位置内存约为 `fp16` 的一半，`nvfp4` 约四分之一（[指南](../models/qwen38-27b.md#内存)）。Flash-Next 与 Qwen4-35B-A3B：`int8` 显存减半（Qwen4-35B-A3B 推荐；`fp16`、`int8`、`nvfp4` 为实测值，[指南](../models/qwen4-35b-a3b.md#内存与卡)）；`nvfp4` 是旋转后的 4 位（每 16 值一个 E4M3 规模的 E2M1 码），内存约为 `int8` 的一半，常驻或流式窗口共用；`k8v4` 保持 K 为 int8、V 为 4 位（每单元 816 字节，对 `int8` 的 1,056）；`k8v5` 两侧都旋转、K 打包为 Q8_0、V 打包为 Q5_1（Flash-Next 每单元 928 字节，为 fp16 的 45.3%；Qwen3.8-27B 每位置 29 KiB 对 `int8` 的 33；Qwen3.6-35B-A3B 9.1 KiB 对 10.3）；`k8v4` 不与 `kv-resident` 同用，`k8v5` 把每个单元保持在一块卡上。DeepSeek：`fp8` 按模型参考舍入（FP8 窗口行、FP4 压缩行与索引键，每位置 920 字节）；`fp16` 保留未舍入值（每位置 3,200 字节）。Hy4-flash：`fp8` 以 FP8 存稀疏层的潜行，`f32` 以 fp32 保留它们（`fp16` 内存的两倍）。Inkling 2 Mini：`fp8` 使全注意力缓存减半（E4M3、单位规模），`int8` 存带每 64 通道一个 fp16 规模的有符号 8 位码（每位置 18 KiB），`nvfp4` 在 8 次全注意力访问上存每 16 通道一个 E4M3 规模的 E2M1 码（每位置 10 KiB；固定滑动窗口环保持 FP8；[指南](../models/inkling2.md#内存)）。ERNIE-5.5-Flash：`fp8` 存压缩的 HCA 行（128:1）、FP8 MLA-DSA 潜行与 MXFP4 索引键（每位置约 4.5 KB，对 `fp16` 约 8.7 KB；[指南](../models/ernie55.md#内存)）。Gemma 4：`fp8` 以单位规模 E4M3 存注意力缓存（[指南](../models/gemma4.md)）。Mistral 5 Nano：`fp8` 按发布的方式存稀疏注意力的行（每 128 通道一个 2 的幂规模的 E4M3，每位置每层 528 字节），`int8` 以带每 128 通道一个规模的有符号 8 位码存同样的行。模型拒绝其他模型的值并点名接受的那些；`/v1/models` 按模型以 `kv` 列出它们（[models](models.md#请求与轮次)）。 |
+| `kv` | entry or engine | Flash-Next 与 Qwen4-35B-A3B：`fp16`、`int8`、`nvfp4`、`k8v4`、`k8v5`（实验）；DeepSeek：`fp8`、`fp16`；Qwen3.8-27B：`fp16`、`int8`、`nvfp4`、`k8v5`（实验）；Qwen3.6-35B-A3B：`fp16`、`int8`、`nvfp4`、`k8v5`（实验）；Hy4-flash：`fp16`、`fp8`、`f32`；Inkling 2 Mini：`fp16`、`fp8`、`int8`、`nvfp4`；ERNIE-5.5-Flash：`fp8`、`fp16`；Gemma 4：`fp16`、`fp8`；Mistral 5 Nano：`fp8`、`int8`；Muse Glimmer 1.5：`fp16`、`fp8`、`int8`、`nvfp4` | Flash-Next `fp16`、Qwen4-35B-A3B `fp16`、DeepSeek `fp8`、Qwen3.8-27B `fp16`、Qwen3.6-35B-A3B `fp16`、Hy4-flash `fp16`、Inkling 2 Mini `fp16`、ERNIE-5.5-Flash `fp8`、Gemma 4 `fp16`、Mistral 5 Nano `fp8`、Muse Glimmer 1.5 `fp16` | KV 存储。Qwen3.8-27B：单卡且非 `kv-resident` 时 `int8` 每位置内存约为 `fp16` 的一半，`nvfp4` 约四分之一（[指南](../models/qwen38-27b.md#内存)）。Flash-Next 与 Qwen4-35B-A3B：`int8` 显存减半（Qwen4-35B-A3B 推荐；`fp16`、`int8`、`nvfp4` 为实测值，[指南](../models/qwen4-35b-a3b.md#内存与卡)）；`nvfp4` 是旋转后的 4 位（每 16 值一个 E4M3 规模的 E2M1 码），内存约为 `int8` 的一半，常驻或流式窗口共用；`k8v4` 保持 K 为 int8、V 为 4 位（每单元 816 字节，对 `int8` 的 1,056）；`k8v5` 两侧都旋转、K 打包为 Q8_0、V 打包为 Q5_1（Flash-Next 每单元 928 字节，为 fp16 的 45.3%；Qwen3.8-27B 每位置 29 KiB 对 `int8` 的 33；Qwen3.6-35B-A3B 9.1 KiB 对 10.3）；`k8v4` 不与 `kv-resident` 同用，`k8v5` 把每个单元保持在一块卡上。DeepSeek：`fp8` 按模型参考舍入（FP8 窗口行、FP4 压缩行与索引键，每位置 920 字节）；`fp16` 保留未舍入值（每位置 3,200 字节）。Hy4-flash：`fp8` 以 FP8 存稀疏层的潜行，`f32` 以 fp32 保留它们（`fp16` 内存的两倍）。Inkling 2 Mini：`fp8` 使全注意力缓存减半（E4M3、单位规模），`int8` 存带每 64 通道一个 fp16 规模的有符号 8 位码（每位置 18 KiB），`nvfp4` 在 8 次全注意力访问上存每 16 通道一个 E4M3 规模的 E2M1 码（每位置 10 KiB；固定滑动窗口环保持 FP8；[指南](../models/inkling2.md#内存)）。ERNIE-5.5-Flash：`fp8` 存压缩的 HCA 行（128:1）、FP8 MLA-DSA 潜行与 MXFP4 索引键（每位置约 4.5 KB，对 `fp16` 约 8.7 KB；[指南](../models/ernie55.md#内存)）。Gemma 4：`fp8` 以单位规模 E4M3 存注意力缓存（[指南](../models/gemma4.md)）。Muse Glimmer 1.5：`int8` 存带每 64 通道一个 fp16 规模的有符号 8 位码（每位置每层 272 字节，对 `fp16` 的 512），`fp8` 单位规模 E4M3，`nvfp4` 按 Meta 的配方：13 个全局层存每 16 通道一个 E4M3 规模的 E2M1 码（每位置每层 144 字节）、39 个窗口层保持 fp16（[指南](../models/museglimmer.md#内存)）。Mistral 5 Nano：`fp8` 按发布的方式存稀疏注意力的行（每 128 通道一个 2 的幂规模的 E4M3，每位置每层 528 字节），`int8` 以带每 128 通道一个规模的有符号 8 位码存同样的行。模型拒绝其他模型的值并点名接受的那些；`/v1/models` 按模型以 `kv` 列出它们（[models](models.md#请求与轮次)）。 |
 | `kv-resident` | entry or engine | 单元数（Flash-Next 与 Qwen4-35B-A3B：最小 20,480）或 `0` | 0 | Qwen3.8-Flash-Next、Qwen4-35B-A3B 与 Qwen3.8-27B。N 个 KV 单元留在显存，其余在钉住的 RAM。Flash-Next 与 Qwen4-35B-A3B：每个槽以此方式流式传输自己的 K/V；`int8`、`k8v5` 与 `nvfp4` 槽共享批量窗口，输出与常驻缓存逐位一致。Qwen3.8-27B：每个注意力层把前 N 个位置留在卡上，每个解码 token 经总线读其余部分，解码随每步变慢（[指南](../models/qwen38-27b.md#内存)）；输出不变。 |
+| `kv-disk` | entry or engine | 目录 | 无（关） | Qwen3.8-Flash-Next 与 Qwen4-35B-A3B。把流式的 INT8 K/V 块以 `DIR` 里的磁盘 backing（无缓冲 `DirectFile` I/O），RAM 里只留显存常驻槽、紧凑规模与一个小暂存环。需要 `--kv int8`、显式的正 `--kv-resident N`（最小 20,480）与单条活动对话。 |
 | `rope-scaling` | entry or engine | `none`、`linear`、`yarn` | 模型的，否则 `none` | Flash-Next 与 Qwen3.8-27B。扩展到训练长度之外（Qwen3.8-27B：`--max-context` 至多 262,144 x `rope-scale`）。运行期间固定，且改变每个位置的旋转、短提示词也一样（[精度](../precision/qwen38-27b.md#超过-262144-的上下文)）。 |
 | `rope-scale` | entry or engine | number | 模型的，否则 1 | Flash-Next 与 Qwen3.8-27B。`linear` 与 `yarn` 的因子。 |
 | `rope-freq-base`、`rope-freq-scale` | entry or engine | number | 0（模型自带） | Flash-Next 与 Qwen3.8-27B。RoPE 原始值。不了解就保持 0。 |
@@ -142,7 +143,7 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 <!-- flag rows: server engine -->
 | 设置 | Where | 类型、取值 | 默认 | 作用 |
 | --- | --- | --- | --- | --- |
-| `vram-reserve-mib` | entry or engine | MiB | 未设：各模型自带的富余（Flash-Next 700，槽过少的卡上降为 300；Qwen4-35B-A3B 544（Windows 与 WSL2 上 700，它们会页调设备内存），槽过少的卡上同样降为 300；Gemma 4 与 Inkling-2-Mini 1 GiB；Hy4-flash 单卡 1536、拆分时每卡 512；Mistral 5 Nano 512 MiB） | 主卡上为图、暂存与 head 保持空闲的显存。Flash-Next 与 Qwen4-35B-A3B 还会在其之外计入专家缓存加载后所取的东西（窗口缓冲与图、最初几个请求分配的），因此引擎就绪后与请求之间这些是空闲的，只有请求的暂存从中支出。给定的值在所有模型上含义相同并被保留，包括 0。唯一的例外是模型需要的下限（Linux 128 MiB、Windows 与 WSL2 256，驱动会在其以下页调；GLM 的晚加载空间可将其抬得更高）：更小的值被抬到下限，启动日志的 `VRAM reserve` 行会说明。Inkling-2-Mini 按所要求的预留定其溢出与会话尺寸，并拒绝满足不了的加载。 |
+| `vram-reserve-mib` | entry or engine | MiB | 未设：各模型自带的富余（Flash-Next 700，槽过少的卡上降为 300；Qwen4-35B-A3B 544（Windows 与 WSL2 上 700，它们会页调设备内存），槽过少的卡上同样降为 300；Gemma 4、Inkling-2-Mini 与 Muse Glimmer 1.5 1 GiB；Hy4-flash 单卡 1536、拆分时每卡 512；Mistral 5 Nano 512 MiB） | 主卡上为图、暂存与 head 保持空闲的显存。Flash-Next 与 Qwen4-35B-A3B 还会在其之外计入专家缓存加载后所取的东西（窗口缓冲与图、最初几个请求分配的），因此引擎就绪后与请求之间这些是空闲的，只有请求的暂存从中支出。给定的值在所有模型上含义相同并被保留，包括 0。唯一的例外是模型需要的下限（Linux 128 MiB、Windows 与 WSL2 256，驱动会在其以下页调；GLM 的晚加载空间可将其抬得更高）：更小的值被抬到下限，启动日志的 `VRAM reserve` 行会说明。Inkling-2-Mini 按所要求的预留定其溢出与会话尺寸，并拒绝满足不了的加载。 |
 | `resident-experts` | entry or engine | 开关 | 有 profile 时开 | Qwen3.8-Flash-Next 与 Qwen4-35B-A3B。把 GPU 不持有的专家保持在页锁定的 RAM。RAM 紧张时回退为文件映射。 |
 | `resident-budget-gib` | entry or engine | GiB | auto | RAM 中的专家至多 N GiB，最热优先。 |
 | `mmap-experts` | entry or engine | 开关 | 关 | Qwen3.8-Flash-Next 与 Qwen4-35B-A3B。用文件映射代替 RAM 副本。重启后的最初几轮因缺页调入而更慢，基准测试应丢弃它们。 |
@@ -180,7 +181,7 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 <!-- flag rows: server engine -->
 | 设置 | Where | 类型、取值 | 默认 | 作用 |
 | --- | --- | --- | --- | --- |
-| `spec` | entry or engine | 整数 | 8（MTP；Mistral 5 Nano 上 4）、6（DeepSeek DSpark / Hy4 DFly2）、16（Qwen3.8-27B）、8（Inkling 2 Mini / ERNIE-5.5 DSpark），其余 0 | 至多 N token 的验证窗口（Qwen3.8-27B：至多 16）。`0` 或 `1` 关闭。 |
+| `spec` | entry or engine | 整数 | 8（MTP；Mistral 5 Nano 上 4）、6（DeepSeek DSpark / Hy4 DFly2）、16（Qwen3.8-27B、Muse Glimmer 1.5 30B）、8（Inkling 2 Mini / ERNIE-5.5 DSpark），其余 0 | 至多 N token 的验证窗口（Qwen3.8-27B：至多 16）。`0` 或 `1` 关闭。 |
 | `drafter` | entry or engine | `dmtp`、`dflash2`、`mtp` | 单卡或与副卡并列时 `dmtp`（包里有它的 section 的话），否则 `dflash2` | 同时带 MTP 与 DFlash 2 块草稿器的包（Qwen4-35B-A3B）：由谁做草稿。`dmtp`：MTP 起草第一个 token，其后的其余由 DFlash 2 块起草；`dmtp` 不与层拆分同用。 |
 | `draft-vocab` | entry or engine | 文件或 `none` | Inkling 2 Mini：随包的 `data/draft-vocab/inkling2-dflash2.txt`；Mistral 5 Nano：随包的 `data/draft-vocab/mistral5-mtp.txt`；Qwen4-35B-A3B：包自带的 | 草稿器的 head 打分的 token 列表。Inkling 2 Mini 与 Mistral 5 Nano：id 的文本列表（DFlash 2 起草器的、MTP 块的），`none` 打全词表的分。Qwen4-35B-A3B：int32 id（转换器的 `--draft-vocab` 形式，启动时检查），替代包里的 `mtp/draft_vocab`；打全词表分的 head 拒绝它。[草稿](../models/qwen4-35b-a3b.md#草稿) |
 | `draft-experts` | entry or engine | DeepSeek：32、64、96、128 或 0；ERNIE-5.5-Flash：0 到 128 | DeepSeek 32；ERNIE-5.5-Flash 按主卡的空闲显存定尺寸 | DeepSeek 与 ERNIE-5.5-Flash。DeepSeek：草稿器每阶段保留的专家数（`0` = 全部 128）。ERNIE-5.5-Flash：每阶段在主卡上缓存的热草稿专家（`0`：没有；更大的值即 128；负值即默认）。 |
@@ -229,8 +230,9 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 | `conversation-cache-min-tokens` | entry or engine | token | 0 | 只驻留不少于此时数的对话。 |
 | `conversation-idle-seconds` | entry or engine | 秒 | 0（从不） | 空闲对话这么久没有轮次后离开显存：RAM 或磁盘层级收得下就去，否则丢弃。它的单元回到 KV 池与专家缓存。当运行中的请求要它的空间时，超时而没有层级收的对话也被丢弃——没有这个设置时它留在显存里。 |
 | `conversation-cache-eviction` | entry or engine | `lru` 或 `value` | `lru` | 压力下哪个驻留对话先离开 RAM 缓存：最旧的，或按每 MiB 保留量节省的提示词读取最少的。 |
+| `conversation-cache-park-mode` | entry or engine | `auto`、`stream` 或 `image` | `auto` | 停放如何到达磁盘层。`auto` 在 RAM 层永远放不下的图像、或 RAM 无法准入时从会话写出它，其余情况作为整幅图像写出；`stream` 在磁盘层肯收的任何地方都这样做，RAM 层只留流式放不下的；`image` 总是先把整幅图像准入 RAM、持有到写者拿到它。[运行](../running.md#磁盘上的对话--conversation-cache-disk-mib) |
 | `conversation-cache-disk-mib` | entry or engine | MiB | 0（关） | 驻留对话的磁盘预算。[运行](../running.md) |
-| `conversation-cache-disk-queue-mib` | entry or engine | MiB | 4096 | 去盘对话某一时刻占用的 RAM 上限；更大的对话不存。[运行](../running.md) |
+| `conversation-cache-disk-queue-mib` | entry or engine | MiB | 4096 | 排队快照（含正在写的那一个）的 RAM 上限。来自会话的直接写绕过这个上限；RAM 层放不下的停放从会话写出（`conversation-cache-park-mode`）。设 `conversation-cache-disk-mib` 为 0 可关闭磁盘缓存。[运行](../running.md#磁盘上的对话--conversation-cache-disk-mib) |
 | `conversation-cache-disk-min-tokens` | entry or engine | token | 模型的下限（多为 8192） | 只把不少于此时数的对话存盘；RAM 驻留不变。 |
 | `conversation-cache-dir` | entry or engine | 目录 | 模型缓存目录 | 磁盘层级的另一个目录。 |
 

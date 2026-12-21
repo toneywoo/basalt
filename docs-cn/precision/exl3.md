@@ -1,6 +1,6 @@
 # EXL3 包
 
-> 译自 [docs/precision/exl3.md](../../docs/precision/exl3.md)｜基线 commit `b8ff2114e`（2026-12-18 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/exl3.md](../../docs/precision/exl3.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 用 `convert.py --exl3` 构建的包以 EXL3 形式运行被路由专家。指南：[Flash-Next](../models/qwen38-flash-next.md)、[Qwen4-35B-A3B](../models/qwen4-35b-a3b.md)。
 转换：[Flash-Next EXL3 包](../model-file/qwen38-flash-next.md#flash-next-exl3-包)、
@@ -46,12 +46,13 @@ EXL3 专家在 Arm64 上用 NEON 内核运行、在 x86-64 上用 AVX 内核运�
 
 ## n-gram 表
 
-检查点的 `ngram_embedding.safetensors` 按 EXL3 环形行持有表：一个 fp16 规模与 160 个 K 位的步长
-（K = 1 到 8、`2 + 20K` 字节）、类型 `180 + K`，以及每个哈希 head 的 160 个 fp16 偏置向量、16 个 head
+检查点的 `ngram_embedding.safetensors` 按 EXL3 环形行持有表：一个 fp16 规模与 `row_dim` 个 K 位的步长
+（K = 1 到 8；`row_dim` = `n_embd` / 16，Flash-Next 为 160、Qwen4-35B-A3B 为 128；`2 + row_dim K / 8` 字节）、
+类型 `180 + K`，以及每个哈希 head 的 `row_dim` 个 fp16 偏置向量、16 个 head
 （`per_layer_token_embd.head_bias`）。转换器在对着基础包检查文件的字节范围、它的
 行数与哈希常数之后逐字节复制这些行；表可以在最后一个 head 的
 词表之后以垫补行结束，它们拿最后一个 head 的偏置、且没有哈希会命中它们。`meta.exl3.n_gram_table` 记录包有哪个表、
-转换打印它。另一种行宽度的表被拒绝；`--ngram-from-base` 改为拿基础包的。
+转换打印它。行宽度不是基础包的表被拒绝；`--ngram-from-base` 改为拿基础包的。
 
 CPU 把一行解码为步状态处的 mul1 码本值乘规模、加 head 的偏置、在 fp32 中。
 行像任何其他表类型一样被读。

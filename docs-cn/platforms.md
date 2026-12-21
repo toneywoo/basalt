@@ -1,6 +1,6 @@
 # 平台
 
-> 译自 [docs/platforms.md](../docs/platforms.md)｜基线 commit `8d0e110fe`（2026-12-17 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [docs/platforms.md](../docs/platforms.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 Linux x64 与 Windows x64（NVIDIA Blackwell，sm_120），以及带集成 Blackwell GPU（sm_121）的 Arm64：DGX Spark 上的 Linux 与 RTX Spark 笔记本上的 Windows on Arm，见 [arm64](arm64.md)。引擎的测试与基准都在 Linux x64 上进行。CI 构建全部四种平台并在每种上跑 CPU 测试。GPU 测试与质量套件需要一张卡。
 
@@ -10,18 +10,19 @@ Linux x64 与 Windows x64（NVIDIA Blackwell，sm_120），以及带集成 Black
 | --- | --- | --- | --- | --- |
 | 操作系统 | x86-64，AVX2（有 AVX-512 时用之） | Windows 10 1903+ x64 | Armv8.2 带点积指令、集成 sm_121 GPU | Windows 11 Arm64，同样的集成 sm_121 GPU |
 | 编译器、构建 | GCC 13+、CMake 3.30+、Ninja | MSVC 19.44+（VS 2022 或更新）、CMake 3.30+ | GCC 13+、CMake 3.30+、Ninja | MSVC 19.44+（VS 2022 或更新）、CMake 3.30+ |
-| CUDA、Python | 13、3.12+ | 13、3.12+ | 13、3.12+ | 13.4+、3.12+ |
+| CUDA、Python | 13、3.12-3.14 | 13、3.12-3.14 | 13、3.12-3.14 | 13.4+、3.12-3.14 |
 
-CMake 3.30 是 `CMakePresets.json` 需要的；手动配置要 3.24。配置在任何东西编译之前检查 CUDA 版本、编译器与生成器（[building](building.md#构建需要什么)）。uv 做 Python 环境，并在没有 Python 3.12+ 的机器上装一个。
+CMake 3.30 是 `CMakePresets.json` 需要的；手动配置要 3.24。配置在任何东西编译之前检查 CUDA 版本、编译器与生成器（[building](building.md#构建需要什么)）。uv 做 Python 环境，并在没有 Python 3.12-3.14 的机器上装一个。
 
 ## 发布压缩包
 
 每个发布版带 `basalt-vX.Y.Z-linux-x64.tar.gz`、`basalt-vX.Y.Z-linux-arm64.tar.gz`（DGX Spark 的，为 12.1 构建）、`basalt-vX.Y.Z-windows-x64.zip` 与 `basalt-vX.Y.Z-windows-arm64.zip`（RTX Spark 的，同样为 12.1 构建）：`bin/`（`basalt`、`basalt-bench`、`basalt-device`、`basalt-vision`）、`serve/`、`tools/`（服务器所导入的部分）、`data/`、`docs/`、`pyproject.toml` 与 `uv.lock`，以及许可证。不含 CUDA 库，也不含 Python 环境。需要：
 
 - R580 分支或更新的 NVIDIA 驱动。x64 与 Linux Arm64 压缩包用 CUDA 13.0.2 构建，其 Linux 最低要求是 580.95.05；NVIDIA 自 13.0 起不再公布 Windows 最低要求，Windows 上请用当前驱动。`windows-arm64` 压缩包用 CUDA 13.5.0 构建，需要 R616 分支或更新的 Windows-on-Arm 驱动（CUDA 13.4 点名的是 616.41），这是首个为 RTX Spark 设备提供 CUDA 支持的分支。Linux 上，615 分支在 615.71.09 之前的构建会让每条回复无限循环：输出打转或看似乱码时，先升级驱动再做别的。
-- cuBLAS 13（`libcublas.so.13` 与 `libcublasLt.so.13`；Windows 上是 `cublas64_13.dll` 与 `cublasLt64_13.dll`），来自 CUDA 13 工具包或其 cuBLAS 包，在系统找得到的地方：Linux 上是加载器的路径（`ldconfig` 或 `LD_LIBRARY_PATH`；源码构建还会看它构建所用的工具包文件夹），Windows 上是某个 `PATH` 目录（Windows-on-Arm 工具包放在其 `bin\arm64`，CUDA 13.5 x64 工具包放在其 `bin\x64`）。CUDA 运行时链进程序。没有 cuBLAS 程序仍能启动；`bin/basalt doctor` 与 `bin/basalt serve` 会说它缺失以及怎么安装。Windows-on-Arm 机器上 x64 压缩包加载不了 Arm64 的 cuBLAS（x64 进程加载不了 Arm64 DLL）并拒绝 sm_121 GPU：那里请用 `windows-arm64`。
+- cuBLAS 13（`libcublas.so.13` 与 `libcublasLt.so.13`；Windows 上是 `cublas64_13.dll` 与 `cublasLt64_13.dll`），在系统找得到的地方：Linux 上是加载器的路径（`ldconfig` 或 `LD_LIBRARY_PATH`；源码构建还会看它构建所用的工具包文件夹）；Windows 上从 `https://developer.download.nvidia.com/compute/cuda/redist/libcublas/windows-x86_64/`（Arm64 上是 `windows-arm64/`）下载 CUDA 13 的 `libcublas` zip、把 `bin\x64\cublas64_13.dll` 与 `bin\x64\cublasLt64_13.dll`（Arm64 上是 `bin\arm64\`）拷到 `basalt.exe` 旁边（或把那个文件夹放进 `PATH`），或安装 CUDA 13 工具包。CUDA 运行时链进程序。没有 cuBLAS 程序仍能启动；`bin/basalt doctor` 与 `bin/basalt serve` 会说它缺失以及怎么安装。Windows-on-Arm 机器上 x64 压缩包加载不了 Arm64 的 cuBLAS（x64 进程加载不了 Arm64 DLL）并拒绝 sm_121 GPU：那里请用 `windows-arm64`。
+- v0.9.0 的 Windows 压缩包与使用动态 MSVC 运行时的构建，要按压缩包的架构安装 [Visual C++ v14 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist)。那些可执行文件在 `doctor` 能运行之前需要它。当前的源码构建默认静态链接 MSVC 运行时。
 - Linux 压缩包需要 glibc 2.38 与提供 `GLIBCXX_3.4.32`（GCC 13 的）的 libstdc++。两者都在 Ubuntu 24.04 上构建，因此在 Ubuntu 22.04（glibc 2.35）上无法启动，报 `version 'GLIBC_2.38' not found` 与 `version 'GLIBCXX_3.4.32' not found`。在这样的主机上请从源码构建，或使用容器镜像；没有更老基线的压缩包。Ubuntu 22.04 上的源码构建需要 GCC 13+ 与 CMake 3.24+，而该发行版不带（只有 GCC 11.4 与 CMake 3.22），得先升级工具链。
-- 服务器的 Python 环境在压缩包顶层目录的 `.venv` 中，`bin/basalt serve` 在其存在时会使用它。[uv](https://docs.astral.sh/uv/getting-started/installation/) 按 `uv.lock` 钉住的版本做它，并在机器没有 Python 3.12+ 时装一个：
+- 服务器的 Python 环境在压缩包顶层目录的 `.venv` 中，`bin/basalt serve` 在其存在时会使用它。[uv](https://docs.astral.sh/uv/getting-started/installation/) 按 `uv.lock` 钉住的版本做它，并在机器没有 Python 3.12-3.14 时装一个：
 
 ```sh
 cd basalt-vX.Y.Z-linux-x64                   # 先 tar xzf 解压；Windows 上 unzip
@@ -75,7 +76,9 @@ Linux 压缩包在 WSL2 下运行，使用 Windows 驱动的 CUDA 库（`/usr/li
 export LD_LIBRARY_PATH="$(dirname "$(ls /usr/lib/wsl/drivers/nv_dispi.inf_amd64_*/libnvidia-ptxjitcompiler.so.1 | head -1)"):$LD_LIBRARY_PATH"
 ```
 
+- 如果启动的时间大多花在 `placed   ram` 上，检查 `.basalt` 文件放在哪里。`/mnt/c` 下的包即使可执行文件在 Linux 上也经 Windows 挂载读取。在[发行版的 Linux 文件系统](https://learn.microsoft.com/en-us/windows/wsl/filesystems)上试同一个包，例如 `~/models` 下。拷贝之前在发行版内部与持有其虚拟盘的 Windows 盘上都检查空闲空间。保持构建与标志固定并比较冷启动。温的文件缓存可能掩盖差异。
 - WSL2 把所有磁盘报告为旋转盘（`lsblk -d -o NAME,ROTA` 对 SSD 也显示 1），因此无论用的什么盘，那里都会出现 n-gram 表在旋转磁盘上的启动警告。
+- WSL2 [限制页锁定的主机内存](https://docs.nvidia.com/cuda/wsl-user-guide/index.html#known-limitations-for-linux-cuda-applications)（`cudaHostAlloc` 与 `cudaHostRegister` 被拒绝，内核日志里有 `hv_vmbus: Failed to establish GPADL`），远低于客户机的 RAM。Basalt 为常驻专家与图像编码器的权重回退到可页化的主机内存；GPU sidecar 或默认池碰到映射或钉住分配错误（例如一次失败的 `cudaHostRegister` 之后的 `verify: mapped staging allocation failed`）时，调低 `--conversation-cache-mib` / `--checkpoint-pool-mib`（给至少两个检查点留空间）或试 `--vision cpu`（更慢、不钉权重）。在 systemd 下，确保 `/usr/lib/wsl/lib` 在 `PATH` 上、好找到 `nvidia-smi`。
 
 ## Windows 的限制
 
@@ -98,7 +101,14 @@ export LD_LIBRARY_PATH="$(dirname "$(ls /usr/lib/wsl/drivers/nv_dispi.inf_amd64_
 cmake --workflow --preset release
 ```
 
-该预设使用安装的最新的 Visual Studio 与 `CUDA_PATH` 指名的 CUDA 工具包（工具集的 `cuda=`），所以不需要 Developer 提示符；工具包缺少其 Visual Studio 集成时配置会停下一行说明。Ninja 构建从所构建架构的 Developer 命令提示符跑（或在 Arm64 机器上执行 `vcvarsall.bat x64`、`vcvarsall.bat arm64` 之后）：
+该预设使用安装的最新的 Visual Studio、不需要 Developer 提示符。Basalt 检查 `CUDA_PATH` 指名的 CUDA 工具包的 Visual Studio 集成。要选一个特定的工具包，从一个全新的构建目录开始、分别运行配置与构建步骤。把 `<path>` 换成工具包的目录。
+
+```bat
+cmake --preset release -T "cuda=<path>"
+cmake --build --preset release
+```
+
+Ninja 构建从所构建架构的 Developer 命令提示符跑（或在 Arm64 机器上执行 `vcvarsall.bat x64`、`vcvarsall.bat arm64` 之后）：
 
 ```bat
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON

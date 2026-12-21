@@ -1,6 +1,6 @@
 # 定容服务器的指标
 
-> 译自 [docs/metrics.md](../docs/metrics.md)｜基线 commit `aaec094`（2026-12-15）｜2026-12-15 译｜[索引与约定](INDEX.md)
+> 译自 [docs/metrics.md](../docs/metrics.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-15 译｜[索引与约定](INDEX.md)
 
 `GET /metrics?format=prometheus`（或 `Accept: text/plain` 的抓取）以 Prometheus 文本回答服务器的数字（[统计页](running.md#统计页)）。本页列出定容一台共享服务器的数字：多少请求在同时运行、它们等了多久、KV 缓存有没有空间，以及这占多少 GPU 内存。每个按模型的指标都带 `model_name`；一个模型副本的池报告一个序列，其各副本的数字相加。
 
@@ -104,6 +104,6 @@ rate(basalt_preemptions_total[5m]) * 60
 
 怎么读它们：
 
-- 并发峰值到槽数、队列 p95 增长、没有 KV 拒绝：槽数是上限。KV 填充留有余地时，更多槽（`--batch`）同时服务更多。
+- 并发峰值到槽数、队列 p95 增长、没有 KV 拒绝：槽数是上限。KV 填充留有余地时，更多槽（`--max-running`）同时服务更多。
 - KV 拒绝、抢占、或峰值时 KV 填充接近 1：KV 缓存是上限。更短的上下文、更少的槽、或更多给 KV 的显存（卡上更少的专家）能移动它。
 - 都不是：服务器有余量；更长的上下文或更多的槽都配得上同样的流量。

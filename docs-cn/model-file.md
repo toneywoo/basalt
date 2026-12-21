@@ -1,6 +1,6 @@
 # `.basalt` 模型文件
 
-> 译自 [docs/model-file.md](../docs/model-file.md)｜基线 commit `6e8f36f`（2026-12-19 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [docs/model-file.md](../docs/model-file.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 一个文件装着引擎、服务器与视觉 sidecar 要加载的一切：权重、分词器与聊天模板、MTP 或 DSpark 草稿器、8 位 hyper-connection 副本、视觉投影器，以及带默认采样的 GGUF 元数据。参数与专家 profile 不在其中。
 
@@ -81,3 +81,7 @@ NVFP4 包：[Hy4-flash 包](model-file/hy4-flash.md#hy4-flash-nvfp4-包)。由 Q
 ## Mistral 5 Nano 包
 
 [Mistral 5 Nano 包](model-file/mistral5.md)。
+
+## Muse Glimmer 1.5 包
+
+[Muse Glimmer 1.5 包](model-file/museglimmer.md)。

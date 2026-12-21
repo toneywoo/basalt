@@ -1,6 +1,6 @@
 # 模型与路由
 
-> 译自 [docs/configuration/models.md](../../docs/configuration/models.md)｜基线 commit `8d0e110fe`（2026-12-17 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/models.md](../../docs/configuration/models.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 多个模型共享一台服务器。请求的 `model` 字段挑一个，同一时刻只加载一个，除非 [`max-loaded-models`](#同时加载多个模型) 允许更多。切换（swap）结束一个引擎进程并启动下一个，或者把它[驻留](#在-ram-中驻留模型)起来。
 
@@ -42,7 +42,7 @@
 
 ## 请求与轮次
 
-在所有 API 上，请求的 `model` 是别名或文件名。任何别的名字都是 404；配置了多个模型时，压根不带名字也是 404。只配置一个模型时，请求可以省略 `model` 或传 null，由该模型应答。`/v1/models` 显示 `loaded`、`loading`、`unloaded` 或 `failed`。已检查模型的那一行还给出其上下文 `context_length`（在 `meta.n_ctx` 旁）与其模板接受的推理档位 `reasoning.supported_efforts`，这两个字段沿用 OpenRouter /models 的形状：档位从高到低排列、`none`（关思考）在最后，因此已在解析 OpenRouter 列表的客户端可以照读。档位从模型自己的模板读出：渲染结果相同的客户端档位算一个等级、以其中最高的命名（Qwen4 的行列 `max`、`high`、`low`、`none`；它的 `medium` 按 `high` 跑）；`minimal` 只在模板有那个等级时列出。`reasoning.default_effort` 是不点名 effort 的请求得到的等级：所列档位之一（设了 `--reasoning-effort` 就用它、否则用模板自己的默认），思考默认关时为 `none`，没有 effort 等级的模型为 `null`（它唯一的档位是 `none`）。模型为 `kv` 接受的 KV 缓存格式是该行的 `kv` 对象：`supported` 列出它们、默认值在最前，`default` 点名默认值，`experimental` 列出其中属实验性的受支持格式（没有则为空），例如 `"kv": {"supported": ["fp16", "int8", "k8v5"], "default": "fp16", "experimental": ["k8v5"]}`。不接受 `kv` 的模型没有这个字段。每个模型在引擎里声明一次它的列表，[配置表](index.md#上下文与-kv-缓存)的 `kv` 行与之相符。尚未检查的模型行只带配置里的上下文。
+在所有 API 上，请求的 `model` 是别名或文件名。任何别的名字都是 404；配置了多个模型时，压根不带名字也是 404。只配置一个模型时，请求可以省略 `model` 或传 null，由该模型应答。`/v1/models` 显示 `loaded`、`loading`、`unloaded` 或 `failed`。已检查模型的那一行还给出其上下文 `context_length`（在 `meta.n_ctx` 旁）与其模板接受的推理档位 `reasoning.supported_efforts`，这两个字段沿用 OpenRouter /models 的形状：档位从高到低排列、`none`（关思考）在最后，因此已在解析 OpenRouter 列表的客户端可以照读。档位从模型自己的模板读出：渲染结果相同的客户端档位算一个等级、是客户端档位时以方言自己的档位名命名（Qwen4 的行列 `xhigh`、`high`、`low`、`none`，Muse Glimmer 1.5 的行列 `xhigh`、`high`、`medium`、`low`、`none`，ERNIE 5.5 的行列 `high`、`medium`、`low`、`none`；`max` 这样的别名档位与 Qwen4 的 `medium` 在请求里仍被接受）；`minimal` 只在模板有那个等级时列出。`reasoning.default_effort` 是不点名 effort 的请求得到的等级：所列档位之一（设了 `--reasoning-effort` 就用它、否则用模板自己的默认），思考默认关时为 `none`，没有 effort 等级的模型为 `null`（它唯一的档位是 `none`）。模型为 `kv` 接受的 KV 缓存格式是该行的 `kv` 对象：`supported` 列出它们、默认值在最前，`default` 点名默认值，`experimental` 列出其中属实验性的受支持格式（没有则为空），例如 `"kv": {"supported": ["fp16", "int8", "k8v5"], "default": "fp16", "experimental": ["k8v5"]}`。不接受 `kv` 的模型没有这个字段。每个模型在引擎里声明一次它的列表，[配置表](index.md#上下文与-kv-缓存)的 `kv` 行与之相符。尚未检查的模型行只带配置里的上下文。
 
 客户端会等过切换，不会因此收到 503。流式响应在等待期间每 10 秒发送 keep-alive 注释。
 
@@ -91,11 +91,15 @@
 
 ## 队列限制
 
-等待其模型轮到它（一次切换，或一个必须先结束的模型）的请求默认无限排队。
+等待其模型轮到它的请求默认无限排队：为一次切换、为一个必须先结束的模型、或为一个已经跑着它
+`max-running` 个请求（默认一个）的模型的可用槽。设有任一限额时，三种等待都在同一个队列里、
+先到先服务：
 
 - `max-queue`（server 段或命令行）是等待的最多请求数。再多一个立即得到 `429` 与 `Retry-After`。
 - `queue-timeout` 是一个请求等待的最多秒数。随后它离开队列，得到 `503` 与 `Retry-After`。已经收到
   keep-alive 注释的流式请求改为以一个错误事件结束。
+- 等一次切换、然后又等一个槽的请求只等一次：它在队列里占一个位置，它的秒数从它到达起算。
+  已经开始的请求绝不被任一限额结束。
 - 错误是 OpenAI 的形状（`"code": "rate_limit_exceeded"` 或 `"queue_timeout"`），`/v1/messages` 上则是
   Anthropic 的（`rate_limit_error` 或 `overloaded_error`）。控制台打印 `[server] queue    full: ...` 或
   `[server] queue    timeout: ...`。

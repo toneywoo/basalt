@@ -1,6 +1,6 @@
 # 诊断与测量参数
 
-> 译自 [docs/configuration/diagnostics.md](../../docs/configuration/diagnostics.md)｜基线 commit `6e8f36f`（2026-12-19 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/diagnostics.md](../../docs/configuration/diagnostics.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 用于测量、调试与测试引擎的参数。全部默认关闭，且不是配置项。
 二进制：**CLI** = `bin/basalt` 单次运行（`--tokens IDS`）、**serve** = `--serve` 引擎、**bench** = `basalt-bench`。
@@ -56,6 +56,13 @@ PYTHONMALLOC=debug PYTHONTRACEMALLOC=5 python -m serve.server --engine-bin bin/b
 | `--draft-log FILE` | serve | 每个验证窗口一行（宽度、接受数、时间），另加提示词查找每次跳过起草器启动时的一行 `K`（匹配数、提案数、窗口）。 |
 | `--reproducible` | serve | 其余跟随实测时间的决策改用固定成本：草稿策略按尺寸的先验形状给窗口定价，批量轮次走其固定规则，自适应层级每步按固定轮次计（等它的拷贝），提示词拆分保住其第一刀，专家拆分按驱动报告的链路速率（生成代与宽度，不实测）与池的先验成本做规划。随后从同一起点逐个重放的贪心请求会重复其文本与专家放置；并发请求只在同一窗口被准入时才重复。弹性 KV 在启动检查点预留后的空闲显存基础上规划其专家缓存切割（按 32 MiB 取整）。若该查询失败，用实时空间；否则只有比规划低 256 MiB 以上的实时空间才会覆盖它。两种回退都会警告。它改变的是专家由哪条路径计算（GPU 或 CPU），不改变任一侧的算术。`qwen4exp` 包（Flash-Next、Qwen4-MoE）具备以上全部；其他模型具备草稿策略与批量轮次。用于基准测试。配置：`engine` 下 `"reproducible": true`。 |
 
+带部分驻留的[自适应专家层级](adaptive.md)重放 `--reproducible` 时，检查启动日志里的专家缓存槽数。
+用 [`--expert-cache auto`](index.md#专家缓存与内存) 时，可用显存可能在两次启动之间改变那个数目。
+要做全新启动之间的比较，选一个两次运行都放得下的显式数目、并按同样的顺序逐个重放同样的请求。
+
+会话里稍后重复一个提示词可能给出不同的结果，因为更早的请求可能移动过专家。要在一致性检查中
+排除自适应交换，设 `--adapt-swaps 0`、对等层级再加 `--peer-adapt-swaps 0`。
+
 在 Qwen4 请求解码循环上，`--decode-timing` 打印 `basalt decode timing` 与 `basalt decode host`。
 前者概括验证、提交/产出与草稿；后者在循环计时标记处拆出主机阶段。没有 `--profile` 时 `profile read` 与 `draft prof read` 标记意义不大。自适应拷贝工作线程的时间与循环重叠。Swap MiB 统计提交到运行层的设备（含从对等卡提升）的专家拷贝数与转回 RAM 的淘汰数，不含对等缓存的补员。批量槽的报告使用共享的验证计时，以及槽活动期间的引擎自适应总量。这些可能包含别的槽的工作，不得跨槽求和。
 
@@ -84,6 +91,7 @@ PYTHONMALLOC=debug PYTHONTRACEMALLOC=5 python -m serve.server --engine-bin bin/b
 | `--diag-rows N` | CLI | Hy4-flash 与 ERNIE-5.5-Flash：以恰好 N 行的窗口读取提示词。 |
 | `--diag-tree-verify` | CLI | Qwen3.8-27B：把每个普通验证窗口再按链状树窗口跑一遍并比较两者。 |
 | `--diag-teacher` | CLI | DeepSeek 配 `--spec-oracle`：对文件的 token 做 teacher-forcing 并统计选择不同的数量。 |
+| `--diag-tensor-link host\|p2p` | CLI、serve | 配 `gpu-mode tensor`：两块卡的 all-reduce 与 logit 交接使用的链路。`p2p` 写进另一块卡的内存（CUDA 报告没有 peer 访问时失败）；`host` 走页锁定的主机内存、每一对卡都有。用于在一台机器上比较两者。 |
 | `--diag-tier-frozen` | CLI、serve | 专家层级：不做总线取数、不做提升，因此加载后哪些专家在卡上运行不再变化。这是复现或二分定位某次运行的旋钮，不是塞更多或跑更快的手段。所有模型通用。 |
 | `--diag-drafter-gpu DEV` | CLI、serve | DeepSeek：草稿器运行的卡。 |
 | `--force-zero-doorbell` | serve | 在放不下全部专家的卡上做调度测试。输出按设计就是错的。 |
@@ -129,7 +137,7 @@ PYTHONMALLOC=debug PYTHONTRACEMALLOC=5 python -m serve.server --engine-bin bin/b
 | `-t conv,struct,prose[,grammar]` | `conv,struct,prose` | 解码夹具，按该顺序运行。`grammar` 为选装：在多字段 JSON 对象 schema 下运行 `conv.ids`，且除非被覆盖否则传 `--grammar on`。 |
 | `-p DEPTHS` | 无 `-t` 或 `-p` 时为 `-p 16384` | 预填充深度，如 `32k`。 |
 | `-r N` | 1 | 重复次数；大于 1 时表格显示均值与偏差。 |
-| `--seed N` | | 给每个解码请求设种子。 |
+| `--seed N` | | 给解码请求与预填充提示词的随机部分设种子。`-o json` 为这些运行把显式种子记录为十进制字符串。它不控制质量或 KLD 检查。 |
 | `--config FILE` | | 从恰含一个模型的 [serve 配置](index.md#设置的给出方式)读取模型、GPU 与引擎参数（需要 Python）。模型路径相对于该文件。服务器与采样设置被忽略。模型设置覆盖 `engine`，命令行 flag 覆盖两者。模型不接受的参数引擎会拒绝，即使写在 `engine` 里。不要与 `--model`、`--community` 或 `--hardware` 同用。 |
 | `--set "FLAG VALUE"` | | 替换或添加引擎参数（可重复）。 |
 | `--engine PATH`、`--fixtures DIR` | bench 旁的 `basalt`、`data/bench` | 二进制与夹具。 |

@@ -1,6 +1,6 @@
 # 多块 GPU
 
-> 译自 [docs/architecture/multi-gpu.md](../../docs/architecture/multi-gpu.md)｜基线 commit `6e8f36f`（2026-12-19 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/architecture/multi-gpu.md](../../docs/architecture/multi-gpu.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 一次运行如何用超过一块卡，给引擎贡献者。用户挑卡与模式；共享代码放置工作并报告它；每个模型为每个模式填一个小的契约。引擎从不给模式定价或挑模式，一张卡也从不被闲置而用户没有点名它。批量的构建方式相同（见[批量](batching.md)）。面向用户的一面：[configuration/gpus.md](../configuration/gpus.md)。
 
@@ -61,7 +61,7 @@ gpus: <name> dense, KV, <n> experts (<size>); <name> <n> experts (<size>), promp
 
 | 模式、部分 | 份额划分什么 | 没有 `gpu-share` 时的默认 |
 | --- | --- | --- |
-| split | 每卡的字节：它的各层权重加它们在上下文与槽下的 KV 与状态，以及卡无论其层是什么都持有的东西；切割是最接近份额的层边界。没有 `gpu-share` 时，放不下的部分把层移到有空间的卡上。有 `gpu-share` 时，放不下的部分被拒绝 | 启动时的空闲显存 |
+| split | 每卡的字节：它的各层权重加它们在上下文与槽下的 KV 与状态，以及卡无论其层是什么都持有的东西；切割是最接近份额的层边界。没有 `gpu-share` 时，放不下的部分把层移到有空间的卡上。有 `gpu-share` 时，放不下的部分被拒绝 | 启动时的空闲显存；设置了 `GpuModes::split_main_first` 的模型（Muse Glimmer）先填满主卡、把其前面的卡放不下的部分给每一张靠后的卡，且它的启动行不点名份额 |
 | peer、专家 | 主卡之外的专家，按份额以最热优先分给各 peer；主卡总是先填满 | 模型为每个 peer 都给出测得的主机链路时为各 peer 测得的主机链路，否则为其空闲显存 |
 | peer、提示词阶段 | 长提示词一个分块的层：主卡读前一部分，每个阶段卡按份额读下一部分 | 内存带宽（慢卡不得拿走一个分块层的大份额）；两块卡时切割随后按长读取的表现向主卡移动（`model::StageTuner`） |
 | peer、主卡的热份额 | 仅在给出 `gpu-share` 时（Flash-Next）：最热的专家按份额在主卡与一个 peer 之间交错 | 关：主卡保留最热的 |
@@ -119,7 +119,7 @@ virtual std::string gpu_report(int card) const;
 | `split_place(cut, devices, err)` | 卡 `i` 在 `devices[i]` 上运行层 `[cut.first[i], cut.first[i+1])`。 |
 | `split_part(card)` | 启动行里该卡在其层之外的部分；为空：没有更多可说。 |
 
-`split_report(card)` 在模型的部分前加 `layers a-b` 前缀。切割是累计字节最接近每卡字节份额的层边界，固定的在内。没有 `gpu-share` 时，那个切割放不下的话层移到有空间的卡上。`gpu-share` 与 `--diag-gpu-cut` 保持给定值，放不下的部分被拒绝。保存的检查点不记录层放置。切割移动后恢复一个会按旧尺寸读每卡的 GDN 状态与草稿器环，那些字节因此被交换。
+`split_report(card)` 在模型的部分前加 `layers a-b` 前缀。切割是累计字节最接近每卡字节份额的层边界，固定的在内。带 `GpuCards::main_first`（模型的 `GpuModes::split_main_first`）且没有 `gpu-share` 时，切割改为从主卡起逐张填满每卡、每张靠后的卡至少持有一层：靠后的卡更慢的稠密模型把它的层留在主卡上、只要放得下。没有 `gpu-share` 时，那个切割放不下的话层移到有空间的卡上。`gpu-share` 与 `--diag-gpu-cut` 保持给定值，放不下的部分被拒绝。保存的检查点不记录层放置。切割移动后恢复一个会按旧尺寸读每卡的 GDN 状态与草稿器环，那些字节因此被交换。
 
 ### Tensor（保留）
 
@@ -137,6 +137,7 @@ virtual std::string gpu_report(int card) const;
 | ERNIE-5.5-Flash | 6 卡：专家按层块 | 2 卡 | 拒绝 |
 | Qwen3.8-27B | 2 卡：一个提示词阶段；解码留在主卡 | 8 卡 | 拒绝 |
 | Inkling 2 Mini | 2 卡：从主卡溢出的专家，持在 peer 上 | 2 卡 | 拒绝 |
+| Muse Glimmer 1.5 | 拒绝（稠密：没有可借的专家） | 8 卡 | 拒绝 |
 | Gemma 4（仅单卡） | 拒绝 | 拒绝 | 拒绝 |
 | GLM-5.3-Flash | 2 卡：专家按层块，在每个专家块里计算；无提示词份额 | 拒绝 | 拒绝 |
 | Mistral 5 Nano | 6 卡：专家按层块 | 拒绝 | 拒绝 |
@@ -147,6 +148,7 @@ virtual std::string gpu_report(int card) const;
 
 - **Flash-Next** 在层 2..n 上取它的提示词阶段切割，且只在没有其他槽解码时才把一个部分拆成阶段；一个 peer 拿一个提示词分块里只被路由的行，至 `kPeerSlowRows`。`--diag-main-card-bits` 让另一张卡上的阶段计算主卡的位（内核规划里它的 cuBLAS 算法与主卡的 SM 数），于是 peer 或 split 能与单卡按位比较。
 - **27B** peer：提示词阶段在模型的最后几层内读取（`stage_lo`）；什么都读不了的 peer（`--kv-resident`、该上下文下没有足够长的提示词、没有它各层的空间）被拒绝。Split 把每层的单元与状态留在它的卡上。
+- **Muse Glimmer** split：一个窗口每卡跑一个图，fp32 残差与下一层的 bf16 输入在映射的页锁定内存里交汇，最后范数化的行回到主卡交给 head；一个提示词分块或一张图片依次跑每卡的提示词路径。它的窗口产物按主卡的 SM 数规划、靠后卡的提示词产物跑主卡的 cuBLAS 算法（5060 Ti 自己的选择在短分块上不同），所以这个 split 不带 flag 也与单卡按位一致。提示词在窗口之间读取，不在旁边。起草器留在主卡：对靠后卡层的抽头随窗口的行回来（或在提示词分块里到主卡的提示词路径）、在那里于主卡自己的抽头之后按它们的顺序跑，于是草稿是单卡的草稿。
 - **Inkling** peer：溢出的专家只活在 peer 的显存里，主机副本只给 peer prefill 竞技场持有的那些层；`core::PeerExperts` 在解码时于 CPU 池旁计算那些配对，提示词层里配对在 peer 上的行走第二条通道、其部分和返回。
 
 ## 一致性
