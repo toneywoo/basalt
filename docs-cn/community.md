@@ -1,12 +1,12 @@
 # 社区跑分
 
-> 译自 [docs/community.md](../docs/community.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [docs/community.md](../docs/community.md)｜基线 commit `c9873e392`（2026-12-22 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 [basaltllm.com/community](https://basaltllm.com/community/) 列出用户提交的基准运行、全部用同一预设取得所以行可比。每次运行是一个文件、`docs/community/runs/<model>/<id>.json`、它们共享的预设是 `docs/community/preset.json`。一次运行落在 `main` 上时、一个 action 把文件拷进页面读的表、所以合并的运行在几分钟内出现。
 
 ## 添加你的运行
 
-1. 停掉任何在运行的 Basalt 服务器（GPU 必须空闲）、然后运行 `basalt-bench --community --model PACK`（一个 Flash-Next、一个 27B、一个 35B-A3B、Qwen4-35B-A3B、一个 DeepSeek、一个 Hy4-flash、一个 Inkling 2 Mini、一个 ERNIE-5.5-Flash 或一个 Gemma 4 包）。它启动自己的引擎（三次、每个测量一次）、每个启动时在 stderr 上显示加载进度、把它的行写进 `docs/community/runs/` 下它自己的文件并打印它。它用每个可见的 Blackwell GPU：第二块卡是 peer、`CUDA_VISIBLE_DEVICES=0` 给单卡的行。驱动先枚举较老的卡之处——带 `-DPEER_ADA=ON` peer 的 Blackwell 卡——仍然把 Blackwell 卡放前面：单卡的行用 `CUDA_VISIBLE_DEVICES=1`、带 peer 用 `CUDA_VISIBLE_DEVICES=1,0`。第一个可见的卡是主卡；社区行记录引擎识别的每块卡的功率与采样的时钟、包括 peer。
+1. 停掉任何在运行的 Basalt 服务器以释放 GPU、然后运行 `basalt-bench --community --model PACK --submitter NAME`。bench 每个测量启动引擎一次、在 stderr 上显示加载进度、把它的行写进 `docs/community/runs/` 下并打印它。GPU 0 默认单独运行。要更多卡、把主卡列在前面并给一个模式、例如 `--gpu 0,1 --gpu-mode peer` 或 `--gpu 0,1 --gpu-mode split --gpu-share 3,1`。行记录引擎识别的每块卡（包括 peer）的功率与采样的时钟。各模型支持的模式与份额见 [GPUs](configuration/gpus.md)。
 2. `--submitter NAME` 是必需的：你想显示的名字（一个不带空格的 name、至多 40 字符；它不被验证）。`notes`（至多 200 字符）可选、手工添加。
 3. 审查 `docs/community/runs/` 下的新文件、提交它并开一个 pull request。文件名是运行的 id（见下）：如果你已有同一设置的运行、bench 覆写那个文件、保留它的 `notes` 并说明；检查 notes 仍然适用。`--community-dir DIR` 写在另一个社区文件夹下（持有 `runs/` 的那个）。bench 写不了文件时、它打印行并说去哪里保存。
 
@@ -35,6 +35,14 @@
 
 bench 用房内格式写文件。手工编辑之后、运行 `python3 tools/check_benchmarks.py --fix docs/community`；它用房内格式重写文件并验证文件夹。CI 运行同一个检查器不带 `--fix` 并对任何其他格式失败。只含基准的 pull request 跳过完整构建。
 
-每个设置一次运行：检查器拒绝两行有相同 submitter（ASCII 字母不分大小写比较）、model、quant、每块 GPU（名字、显存、功率限制、按这次序）、CPU、RAM 尺寸与系统的两个文件。两行中一行缺的字段算匹配、所以字段存在之前的行仍然匹配。KV 格式不被比较。要改一次运行、改它的文件（`--community` 自己覆写它）；不要添加另一个。
+## 一个设置一个文件
 
-文件的位置说它是哪次运行。文件夹是模型的 ASCII 小写名（`qwen3.8-flash-next`）、文件名是运行的 id、即上面的设置按精确值计后的 SHA-256 的前 12 个十六进制位：小写的 submitter、model、quant、CPU、RAM 尺寸、系统与每块 GPU 的名字、显存与功率限制。被哈希的文本是紧凑 JSON 数组 `[submitter, model, quant, cpu, ram_gib, os, [[gpu name, vram_gib, power_w], ...]]`、数字为整数、缺的 CPU 为 `""`；`tools/check_benchmarks.py` 里的 `row_id` 拼出它、`basalt-bench` 计算同样的 id。同样的 submitter 与设置总是给同样的文件、所以新运行覆写你自己的、且没有文件名持有用户名。检查器拒绝名字或文件夹与它的内容不匹配的文件。
+检查器比较 submitter（ASCII 不分大小写）、model、quant、CPU、RAM 尺寸、系统、按序的每块 GPU（名字、显存与功率限制）、以及 `engine_args` 里的 GPU 模式与份额比。缺的硬件字段匹配任何值。省略的模式或份额只匹配另一次省略。GPU 序号、上下文长度与 KV 格式不影响 id。
+
+同样的卡可以有不同模式或比例的分开的运行。规划器、bench 与检查器把 `--gpu-share` 归约到按卡序的最小整数。例如 `3,1`、`6,2`、`0.75,0.25` 与 `+3e0,1e0` 在规划中与 id 里都用 `3,1`。把拆分反过来成 `1,3` 给不同的文件。
+
+文件夹是模型的 ASCII 小写名。id 是紧凑 JSON 数组 `[submitter, model, quant, cpu, ram_gib, os, [[gpu name, vram_gib, power_w], ...]]` 的 SHA-256 的前 12 个十六进制位、submitter 为 ASCII 小写、数字为整数、缺的 CPU 为 `""`。任一 GPU flag 在场时、按模式然后份额的次序向外的数组追加两个字符串、省略的 flag 用 `""`。见 `tools/check_benchmarks.py` 里的 `row_id`。
+
+已存在的文件留在它们的原路径、包括 id 省略 GPU 模式与份额的文件。bench 就地更新匹配的设置并保留它的 notes。它记录最新的参数、但以未归约权重命名的文件在 `--gpu-share` 里保留它们的原始拼写、好让它的 id 仍然匹配。没有记录模式的运行与有显式模式的运行保持分开。
+
+若多个文件名匹配同一设置、bench 报告冲突的路径并保持文件不动。重跑 bench 之前为那个设置保留一个文件。

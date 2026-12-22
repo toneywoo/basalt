@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B 精度
 
-> 译自 [docs/precision/qwen4-35b-a3b.md](../../docs/precision/qwen4-35b-a3b.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/qwen4-35b-a3b.md](../../docs/precision/qwen4-35b-a3b.md)｜基线 commit `c9873e392`（2026-12-22 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Qwen4-35B-A3B 的 `qwen4exp` 包对 BF16 模型花什么代价。每个阶段在哪里舍入是 Flash-Next 的
 （[计算细节](qwen38-flash-next.md#每个阶段在哪里舍入)）、按本模型的宽度；方法是
@@ -10,6 +10,8 @@ Qwen4-35B-A3B 的 `qwen4exp` 包对 BF16 模型花什么代价。每个阶段在
   只提议列出的与上下文行的 token：它们的分数是整个 head 的，所以只有草稿变、验证保留的从不变；MTP 草稿器与 `--draft-vocab` 给出的词表同样成立（精确验证下：贪心文本相同，采样文本保持其分布但带种子的回复可能不同；`--relaxed-drafting` 不给这种保证）。请求从另一个槽的检查点开始时，DFlash 2 略去
   没有复制的草稿历史；只提交自己尾部的提示词分块把那个地板移过缺口。单槽
   服务为检查点恢复与对话恢复保留通常的草稿窗口。
+  一块 GPU 上带 DFlash 2 与 GPU KV 时、`--spec 32` 让一个单独的请求在至多 32 行的窗口里验证重复序列、
+  即使配置了多个槽。批量窗口允许每请求至多 16 行。DFlash 2 保持它的八行块。验证器检查每个提议的 token、只提交被接受的前缀。
 - **MTP 提示词 K/V：** 需要至少 64 个草稿器单元的提示词分块按提示词工作区定尺寸的批量遍
   计算它们的 K/V；更小的分块拿草稿器自己的解码遍。MMQ 构建且放得下之处，
   批量遍的输入分支与 K/V 投影经 MMQ 用草稿器的 Q8_0 矩阵，而草稿器
@@ -254,3 +256,22 @@ basalt-bench --model Qwen4-35B-A3B-STQ-4.000bpw-24GB.basalt --kv fp16 --ple-io r
 | 融合 int8 v2 prefill（提示词 >= 2,048） | 7 条长对话（4,011 行） | 0.05258 ± 0.00403 | 94.47 ± 0.24% | — |
 
 在相同行上配对，融合 int8 v2 对 MMQ 在全部 417 条对话上是 `dKLD +0.000039 ± 0.000032` 与 `dtop-1 -0.005 ± 0.004` 点（7 条长提示词对话上 KLD `+0.0020 ± 0.0013`、`-0.25 ± 0.18` 点，3 低 4 高，在 95% CI 内）；410 条较短的对话逐位相同。
+
+### 原生 GGUF `UD-IQ3_XXS`（无 VBMI 的 AVX-512 IQ gate/up 行）
+
+在整个[质量套件](quality-suite.md)上打分（`417` 条中的 `410` 条对话、放得进 `--max-context 5120` 的那些、`201,448` 条助手行、`2,000` 次对话 bootstrap 重采样），对 `ref_qwen4_35b_assistant.safetensors`（SHA-256 `6ad492ae43420865c5fa0fb73b1fab16a71a2c285f7ed9028a2293cf3dee3957`），在同一个 `UD-IQ3_XXS` 包上比较 `main`（`d45ef318c`）与本改动（`3e3c3912e`），CPU 带 AVX-512 F/BW/VL/DQ/VNNI 且无 VBMI。gate/up 行在 0-23 层是 `IQ3_XXS`、在 32-39 层是 `IQ3_S`（24-31 层的 `IQ4_XS` 不变）。专家缓存封顶在 `3,000` MiB，所以非驻留专家在 CPU 层级上跑：`main` 上经 AVX2 行、本改动上经 AVX-512 行。
+
+| 路径 | 范围 | KLD 均值 | Top-1 | PPL 比率 |
+| --- | --- | ---: | ---: | ---: |
+| `main`、AVX2 IQ 行 | 410 条对话（201,448 行） | 0.09897 ± 0.00500 | 91.96 ± 0.31% | 1.09643 ± 0.00488 |
+| 无 VBMI 的 AVX-512 IQ 行 | 410 条对话（201,448 行） | 0.09923 ± 0.00501 | 91.93 ± 0.31% | 1.09727 ± 0.00508 |
+
+在相同行上配对，AVX-512 行对 `main` 是 `dKLD +0.00026 ± 0.00024` 与 `dtop-1 -0.036 ± 0.035` 点、都在零的 95% CI 内。`IQ2_XXS` 与 `IQ2_S` 只由行奇偶测试覆盖。
+
+```sh
+basalt-bench --model Qwen4-35B-A3B-UD-IQ3_XXS.basalt --quality ref_qwen4_35b_assistant.safetensors \
+  --quality-role assistant --quality-max-context 5120 --quality-boot 2000 -o json -- \
+  --kv int8 --spec 0 --max-context 5120 --expert-cache 3000 --adapt-swaps 0
+python tools/quality_suite/score.py ref_qwen4_35b_assistant.safetensors \
+  --basalt main/conv_*.txt --basalt2 head/conv_*.txt --role assistant --boot 2000
+```

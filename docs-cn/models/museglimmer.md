@@ -1,6 +1,6 @@
 # Muse Glimmer 1.5
 
-> 译自 [docs/models/museglimmer.md](../../docs/models/museglimmer.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 新译，v0.10.0 发布）｜2026-12-21 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/museglimmer.md](../../docs/models/museglimmer.md)｜基线 commit `c9873e392`（2026-12-22 随上游 main 重译）｜2026-12-21 译｜[索引与约定](../INDEX.md)
 
 Meta 的 Muse Glimmer 1.5 30B（Apache-2.0）：文本、图像与视频，带 Meta 的 DFlash 2 起草器。用与任何模型相同的命令运行：`basalt serve PACK`。它与其他模型并列的支持情况：[模型](index.md)。舍入与质量：[精度](../precision/museglimmer.md)。
 
@@ -87,7 +87,7 @@ bin/basalt serve Muse-Glimmer-1.5-30B-STQ-2.00bpw-Attn2.50.basalt --gpu 0 --kv i
 
 ## 图像与视频
 
-`--vision dynamic`（唯一模式）在主卡上以发布的视觉塔读图片与视频（一个 50 层的 ViT：它的注意力与第二个 MLP 乘积按发布为 MXFP8、第一个 MLP 的 NVFP4 码在卡上展宽到 BF16）。塔的权重留在页锁定 RAM、在请求的图片编码时每次两层流式进入，进入提示词路径的缓冲与模型在其缓存旁留出的空闲空间，所以塔在请求之间不持显存。图片按 Meta 的处理器的方式定尺寸与切割（56 像素的格）；视频以每秒 2 帧采样（至多 600）、每两个帧一组是一张图片、其时间写进提示词、它的 patch 的每个 2 x 2 方块按发布的视频压缩比的要求取平均（[视频](../running.md#视频)）。
+`--vision dynamic`（唯一模式）在主卡上以发布的视觉塔读图片与视频（一个 50 层的 ViT：它的注意力与第二个 MLP 乘积按发布为 MXFP8、第一个 MLP 的 NVFP4 码在卡上展宽到 BF16）。塔的权重留在页锁定 RAM、在请求的图片编码时每次两层流式进入，进入提示词路径的缓冲与模型在其缓存旁留出的空闲空间，所以塔在请求之间不持显存。它内核的暂存在卡上留下的东西出自卡的富余（至多其一半），所以 `--gpu-plan` 与启动把同样的上下文定尺寸。图片按 Meta 的处理器的方式定尺寸与切割（56 像素的格）；视频以每秒 2 帧采样（至多 600）、每两个帧一组是一张图片、其时间写进提示词、它的 patch 的每个 2 x 2 方块按发布的视频压缩比的要求取平均（[视频](../running.md#视频)）。
 
 ## 多块卡
 
@@ -96,6 +96,10 @@ bin/basalt serve Muse-Glimmer-1.5-30B-STQ-2.00bpw-Attn2.50.basalt --gpu 0 --kv i
 ## 聊天
 
 方言（`serve/models/museglimmer.py`）渲染检查点的模板、连同它的 `Current date` 行，只是文本内的 `<|`、`<image>` 与 `<video>` 保持按所写（模板会在它们里面放一个空格）。回复是指名的：`<|start|>assistant to=self<|message|>` 持有推理、`to=user` 是回答、`to=commentary` 是一个更新、`to=NAME` 是工具 NAME 的一个调用、写成 `<atem:function_calls>`、`<atem:invoke name="...">` 与 `<atem:parameter name="...">` 块；解析器把它们变成 JSON 参数、工具的 schema 类型为非字符串的参数按 JSON 读。`json_schema` 响应格式的 schema 按模板所写的那样陈述在系统消息里。推理档位 `low`、`medium`、`high` 与 `xhigh`（模板中 8、32、256 与 512）；`max` 即 `xhigh`、`none` 与 `minimal` 即 `low`、数字取最近的。
+
+JSON 响应格式持有回答的消息：模型像往常一样在它之前推理、提供工具时它可改为调用一个工具、它先写的一个更新连同推理一起被返回，所以 content 只是那个 JSON 值。
+
+服务器默认在每次渲染时用它的本地日期。要跨午夜保持同样的提示词前缀、向 `/v1/chat/completions` 或 `/apply-template` 的每个请求随带 `"chat_template_kwargs": {"current_date": "2026-01-02"}`、值为对话的开始日期。省略或 null 的日期用服务器时钟。给出的日期必须是 `YYYY-MM-DD` 形式的日历日期。服务器在轮之间不存日期。若对话跨过午夜、且回答依赖它、在较晚的消息里带上新日期。
 
 ## 质量
 

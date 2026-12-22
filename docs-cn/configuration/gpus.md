@@ -1,6 +1,6 @@
 # GPU
 
-> 译自 [docs/configuration/gpus.md](../../docs/configuration/gpus.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/gpus.md](../../docs/configuration/gpus.md)｜基线 commit `c9873e392`（2026-12-22 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 三个设置决定一次运行如何使用它的卡。引擎从不替你选模式或切割点：`gpu-mode` 做决定，`gpu-share` 定比例；模型跑不了的模式、或放不下任何东西的卡，会在加载前连同原因一起被拒绝。
 
@@ -132,7 +132,7 @@ basalt --model pack.basalt --serve --kv int8 --gpu 0,1 --gpu-mode peer --plan-re
 
 ## 份额
 
-份额归一化为和为 1，并在运行期间固定。份额划分什么取决于模式：
+每卡给一个正的小数权重。引擎在把份额归一化为和为 1 之前先把比例归约到整数。等价的输入如 `91,37` 与 `9.1,3.7` 因此在舍入边界上也给同样的层切割。份额在运行期间固定。份额划分什么取决于模式：
 
 | 模式、部分 | 份额划分的东西 | 无 `gpu-share` 时的默认 |
 | --- | --- | --- |

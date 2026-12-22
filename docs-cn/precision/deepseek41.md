@@ -1,6 +1,6 @@
 # DeepSeek-V4.1-Flash 精度
 
-> 译自 [docs/precision/deepseek41.md](../../docs/precision/deepseek41.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/deepseek41.md](../../docs/precision/deepseek41.md)｜基线 commit `c9873e392`（2026-12-22 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 DeepSeek 在哪里舍入以及它的输出如何比较。指南：[DeepSeek](../models/deepseek41.md)。
 方法：[质量套件](quality-suite.md)（首选）。本页上的 KLD、PPL 与 top-1 数字是用 [wikitext KLD](quality.md#wikitext-kld) 测的。
@@ -47,6 +47,11 @@ logits 逐位等于一个把这些舍入值留在 fp16 缓存里的构建（贪�
 
 - **层级舍入不同。** 一个 GPU 专家与 CPU 上的同一专家差一层被路由输出的约 1%（q8_1 与 Q8_K
   舍入激活不同）。所以哪些专家驻留可以改变一个 token。
+  在 GB10 上，冷的 SSD 读取可以从暂存环在 CPU 上跑、直到专家合格获得 GPU 准入。
+  在 Flash 1017 UD-IQ1_M 上带自动放置，这把对 BF16 的平均 KLD 从 0.279737 变到 0.280268
+  （配对差 +0.000531 ± 0.000772）、top-1 一致 +0.0314 ± 0.0983 百分点。
+  这些是 FP8 KV 与投机关下 100 个 WikiText-2 块上的配对标准误
+  （[测量与修订](https://github.com/jesdga95/basalt/pull/2293)）。
 - **可重复。** 放置只在 token 边界移动并跟随路由。固定内存预算上的固定提示词精确重复。
   不同的 RAM 层级尺寸可以改变文本。
 - **钳制的 SwiGLU**（被路由与共享）：gate 封顶、up 钳制到 ±limit、fp32 中的 `silu(gate) * up`。

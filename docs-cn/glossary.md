@@ -38,3 +38,6 @@
 | arena | arena | 保留（专家 arena、共享 arena 文件） |
 | lend region | 出借区 | 提示词路径向专家副本借用的区域 |
 | complement | 补集 | RAM 侧的专家补集（与主卡显存相对） |
+| staging ring | 暂存环 | KV 磁盘流式与冷读取的小缓冲 |
+| paired standard error | 配对标准误 | 精度测量的误差条 |
+| fold (in) | 折进 | 短文本部分并入批量窗口读取 |

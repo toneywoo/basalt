@@ -1,6 +1,6 @@
 # Qwen3.8-Flash-Next 精度
 
-> 译自 [docs/precision/qwen38-flash-next.md](../../docs/precision/qwen38-flash-next.md)｜基线 commit `8d0e110fe`（2026-12-17 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/qwen38-flash-next.md](../../docs/precision/qwen38-flash-next.md)｜基线 commit `c9873e392`（2026-12-22 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Flash-Next 在哪里舍入以及每个舍入花什么。指南：[Flash-Next](../models/qwen38-flash-next.md)。
 方法：[质量套件](quality-suite.md)（首选）。本页上的 KLD、PPL 与 top-1 数字是用 [wikitext KLD](quality.md#wikitext-kld) 测的。
@@ -62,8 +62,8 @@ Prefill 是与解码不同的计算：fp16 与 BF16 GEMM、int8 MMQ、以及 NVF
 | 稠密投影 | fp16 权重与激活、cuBLAS、fp32 累加 | fp16 激活 |
 | 被路由专家、MMQ | q8_1 激活、int8 mma | int8 激活舍入（每个 MMQ 格式） |
 | 被路由专家、FP4 张量核（NVFP4、1,024 或更大的分块） | E2M1 激活带每 16 值一个 UE4M3 规模与每 token 一个 fp32 规模；`mma kind::mxf4nvf4` | W4A4；数值相对 MMQ 改变 |
-| 被路由专家、融合 int8（原生包、6,144 或更大的分块）：IQ2_XXS、IQ2_XS、IQ2_S、IQ3_XXS、IQ3_S、IQ4_XS、Q4_K 或 Q8_0 的 gate/up（统一，v1 上另有 IQ2_S+IQ2_XXS）、Q2_0、IQ4_NL 或 Q8_0 的 down（256 整除专家宽度处另有 Q4_K down） | 权重在 mma 片段中解码为它们的精确 int8 值、int8 激活、int32 点积、fp32 规模与和 | 与 MMQ 同样的 int8 激活舍入、按另一种次序求和（相对 RMS 3e-5 到 6e-5 对较早的融合 kernel） |
-| 被路由专家、CPU 池（小于 6,144 token 的分块） | ggml 点积、与解码的 RAM 层级相同 | 上文的 CPU 舍入 |
+| 被路由专家、融合 int8（原生包、2,048 或更大的分块）：IQ2_XXS、IQ2_XS、IQ2_S、IQ3_XXS、IQ3_S、IQ4_XS、Q4_K 或 Q8_0 的 gate/up（统一，v1 上另有 IQ2_S+IQ2_XXS）、Q2_0、IQ4_NL 或 Q8_0 的 down（256 整除专家宽度处另有 Q4_K down） | 权重在 mma 片段中解码为它们的精确 int8 值、int8 激活、int32 点积、fp32 规模与和 | 与 MMQ 同样的 int8 激活舍入、按另一种次序求和（相对 RMS 3e-5 到 6e-5 对较早的融合 kernel） |
+| 被路由专家、CPU 池（小于 2,048 token 的分块） | ggml 点积、与解码的 RAM 层级相同 | 上文的 CPU 舍入 |
 | 注意力 | int8 与 fp16 KV：q 与 p 为 fp16、一个 fp16 mma、fp32 累加 | 输出在 FP64 参考的 1.5e-3 内 |
 | GDN | 分块 delta 规则、每块 16 个 token；状态与门 fp32；BF16 与 TF32 张量核 | 输出依赖 16-token 网格落在哪里（约 1e-3 相对） |
 
@@ -81,6 +81,7 @@ Prefill 是与解码不同的计算：fp16 与 BF16 GEMM、int8 MMQ、以及 NVF
 | FP4 对 MMQ 速度、400 W + 180 W、冷 | MMQ 慢 17 到 19%：16K 6,456 对 7,807 tok/s；64K 8,201 对 10,126 tok/s |
 | CPU 份额 0（全 GPU）对 1（全 CPU）、NVFP4 DQ6_K、20 块 | PPL 2.3046 / 2.3068、KLD 0.07337 / 0.07085、top-1 93.04% / 93.12%；配对 +0.0025 [-0.0005, +0.0055] |
 | 原生包每个格式的融合 int8 kernel、对较早的 kernel（GSQ-RCO IQ3_XXS、RTX 5080、360 W；同一 GGUF 上对 llama.cpp 的 wikitext-2 KLD、4 个 16,384 的分块、8,192 已 prefill、配对） | KLD +0.00003 [-0.00032, +0.00035]；top-1 -0.09 点 [-0.27, +0.12]；在噪声内 |
+| 以 2,048-token 分块而非 6,144 的流式步进（同样设置、12 个 4,096 的分块、2,048 已 prefill、配对） | KLD -0.00023 [-0.00069, +0.00018]；top-1 -0.02 点 [-0.24, +0.18]；在噪声内 |
 | K-quant MMQ 对 FP16 路径 | 相对 RMS 1.08e-2 对 5e-4（MMQ 带着 int8 激活舍入）；100 块 gate 在运行噪声内 |
 
 ## QAD 检查点
@@ -218,7 +219,8 @@ NVFP4 包默认的 `DQ6_K` 把注意力 q/k/v/o、GDN qkv/z/out 与共享专家�
 ## 草稿不改变输出
 
 草稿器提议；验证决定。一个窗口经同样的 kernel 运行 T 行（默认 8）。每行的 logits 在任何宽度下都等于普通解码的、
-且被拒的行不留痕迹。
+且被拒的行不留痕迹。17 到 32 行的单独窗口用 `rec_tree32_kernel` 做循环。
+`dec_gdn_parity` 里的宽情形检查从 1 到 32 的窗口宽度上的按位一致。
 
 - **精确性：** 275 个提示词、256 个贪心 token、`--spec 0` 对 `--spec 7`、层级钉住。IQ3_XXS：275 个相同、62,271 中的 62,271
   个 logit 行逐位相同、69.9% 的草稿被接受、183.9 到 319.8 tok/s。IQ3_S：275 个相同、60,878 中的 60,878 行、70.1% 接受、

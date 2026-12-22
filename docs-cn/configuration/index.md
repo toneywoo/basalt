@@ -1,6 +1,6 @@
 # 配置参考
 
-> 译自 [docs/configuration/index.md](../../docs/configuration/index.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/index.md](../../docs/configuration/index.md)｜基线 commit `c9873e392`（2026-12-22 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 所有设置：服务器选项、引擎参数与采样字段。对速度与精度的影响：[运行](../running.md)、[精度](../precision/index.md)。
 
@@ -34,7 +34,7 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 - [`basalt_config.schema.json`](../../docs/configuration/basalt_config.schema.json) 是该文件的 JSON Schema：每个块的键与每个值的类型，供编辑器做补全与检查。服务器自己对值的检查仍归服务器。
 - 点名了所属模型（仅 Flash-Next、仅 DeepSeek……）的行，在别的模型的条目里或命令行上会停止启动；在顶层 `engine` 里则对该模型略去，并有一行启动日志（[启动时检查](models.md#启动时检查)）。
 - 优先级：命令行，然后配置文件，然后默认值；`--model` 与 `--alias` 不与 `--config` 同用（其条目已指名模型）。
-  错误的块或未知名字会停止启动。`api-key` 不能进文件。
+  错误的块或未知名字会停止启动。`api-key` 与 `api-key-file` 不能进文件。
 - 默认值是不需要了解机器就能使用的最快设置。会改变输出或内存的键（8,192 上下文、fp16 KV）留给你来设。
 
 ## 自动设置
@@ -181,7 +181,7 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 <!-- flag rows: server engine -->
 | 设置 | Where | 类型、取值 | 默认 | 作用 |
 | --- | --- | --- | --- | --- |
-| `spec` | entry or engine | 整数 | 8（MTP；Mistral 5 Nano 上 4）、6（DeepSeek DSpark / Hy4 DFly2）、16（Qwen3.8-27B、Muse Glimmer 1.5 30B）、8（Inkling 2 Mini / ERNIE-5.5 DSpark），其余 0 | 至多 N token 的验证窗口（Qwen3.8-27B：至多 16）。`0` 或 `1` 关闭。 |
+| `spec` | entry or engine | 整数 | 8（MTP；Mistral 5 Nano 上 4）、带 `--suffix-draft` 时 8 或带 `--suffix-draft 0` 时 6（DeepSeek DSpark / Hy4 DFly2）、16（Qwen3.8-27B、Muse Glimmer 1.5 30B；Inkling 2 Mini 带 `--suffix-draft`、带 `--suffix-draft 0` 时 8）、8（ERNIE-5.5 DSpark），其余 0 | 至多 N token 的验证窗口（Qwen3.8-27B：至多 16）。`0` 或 `1` 关闭。 |
 | `drafter` | entry or engine | `dmtp`、`dflash2`、`mtp` | 单卡或与副卡并列时 `dmtp`（包里有它的 section 的话），否则 `dflash2` | 同时带 MTP 与 DFlash 2 块草稿器的包（Qwen4-35B-A3B）：由谁做草稿。`dmtp`：MTP 起草第一个 token，其后的其余由 DFlash 2 块起草；`dmtp` 不与层拆分同用。 |
 | `draft-vocab` | entry or engine | 文件或 `none` | Inkling 2 Mini：随包的 `data/draft-vocab/inkling2-dflash2.txt`；Mistral 5 Nano：随包的 `data/draft-vocab/mistral5-mtp.txt`；Qwen4-35B-A3B：包自带的 | 草稿器的 head 打分的 token 列表。Inkling 2 Mini 与 Mistral 5 Nano：id 的文本列表（DFlash 2 起草器的、MTP 块的），`none` 打全词表的分。Qwen4-35B-A3B：int32 id（转换器的 `--draft-vocab` 形式，启动时检查），替代包里的 `mtp/draft_vocab`；打全词表分的 head 拒绝它。[草稿](../models/qwen4-35b-a3b.md#草稿) |
 | `draft-experts` | entry or engine | DeepSeek：32、64、96、128 或 0；ERNIE-5.5-Flash：0 到 128 | DeepSeek 32；ERNIE-5.5-Flash 按主卡的空闲显存定尺寸 | DeepSeek 与 ERNIE-5.5-Flash。DeepSeek：草稿器每阶段保留的专家数（`0` = 全部 128）。ERNIE-5.5-Flash：每阶段在主卡上缓存的热草稿专家（`0`：没有；更大的值即 128；负值即默认）。 |

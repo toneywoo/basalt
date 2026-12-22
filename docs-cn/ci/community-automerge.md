@@ -1,6 +1,6 @@
 # 社区基准自动合并与 /review
 
-> 译自 [docs/ci/community-automerge.md](../../docs/ci/community-automerge.md)｜基线 commit `be8125f3b`｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/ci/community-automerge.md](../../docs/ci/community-automerge.md)｜基线 commit `c9873e392`（2026-12-22 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 两个 workflow（社区自动合并与 `/review` 评论）经 `tools/llm_review.py`（urllib、无依赖）调用 OpenAI 兼容模型。
 
@@ -11,13 +11,14 @@
 次序、由 workflow 与 `llm_review.decide` 强制：
 
 1. **门槛**（`tools/community_gate.py`、无 secrets）。任何失败停在这里：没有模型调用、标签 `community-needs-changes` 与一条带原因的评论。
-   - 只有 `docs/community/runs/` 下的文件被改（`MODEL/ID.json`、每个一行）、且每个是被添加、修改或删除。其余都是失败并带它的原因、包括 `preset.json` 与 `docs/community/benchmarks.json`。被修改或添加的文件必须对 `check_benchmarks.py` 有效：房内格式逐字节、模型 slug 的文件夹与它设置的 id 作名字、且没有同一设置（submitter、model、quant 与硬件）的其他文件。至多 12 个文件被添加或修改。基是分支起于的 commit（merge base）、从那个 commit 的 `docs/community/runs/` 读取。每个变化做什么：
-     - 被添加的文件是一行新的；
+   - 只有 `docs/community/runs/` 下的文件被改（`MODEL/ID.json`、每个一行）、且每个是被添加、修改或删除。其余都是失败并带它的原因、包括 `preset.json` 与 `docs/community/benchmarks.json`。被修改或添加的文件必须对 `check_benchmarks.py` 有效：房内格式逐字节、模型 slug 的文件夹与它设置的 id 作名字、且没有同一设置（submitter、model、quant、硬件、GPU 模式与份额）的其他文件。至多 12 个文件被添加或修改。基是分支起于的 commit（merge base）、从那个 commit 的 `docs/community/runs/` 读取。每个变化做什么：
+     - 被添加的文件使用[它设置的 id](../community.md#一个设置一个文件)、份额归约到整数。已存在的文件只有在它的模式与份额比保持不变时、才能保留省略 GPU 布局或使用原始份额权重的 id；
      - 被修改的文件是一行更新的、像新的一样检查；它只在 pull request 作者的 login 是前后两行的 `submitter`（不分大小写）时才自动合并、否则去一个人（`community-needs-review`）；
      - 被删除的文件总是去一个人；
    - `preset` 是 `community-1`（`submitter` 是显示名、可以不同于 PR 作者；模型审查拒绝滥用它的一个）；
    - 自由文本（submitter、notes、cpu、quant、GPU 名字、engine_args）没有链接、域名、`@`、标记字符或不可见/方向字符、留在它的长度上限内、且从不说 LOSSY；
    - `engine_args` 只持有带有效值的 `--gpu`、`--gpu-mode`、`--gpu-share`、`--max-context` 与 `--kv`（预设自己的参数；`basalt-bench --community` 拒绝任何其他 flag）；
+     - GPU flag 每个可出现一次。卡号必须互不相同、且与 `gpus` 里的计数匹配。模式或份额需要至少两张卡、给出份额时每卡一个权重。
    - `commit` 是 `origin/main` 的祖先、所以它是本仓库的一个构建；
    - 数字、对每个被添加或修改的文件：`decode_tps` 与 `prefill_16k_tps` 在同模型最低的与最高的较早行之外 2.5 倍内、GPU 名字与 GPU 数；解码至多 2000、prefill 至多 40000 tok/s；`prefill_64k_tps / prefill_16k_tps` 在 0.3 与 6 之间。没有较早行的卡或模型没有可比的东西、所以它去一个人、没有模型调用。
 2. **模型审查**（只在通过之后、`tools/llm_review.py`）。它看到被添加与被修改的行与检查结果、推理力度 `none`、温度 0、行被声明为不受信数据。它回答 `{"verdict": "auto_merge" | "needs_human" | "reject", "reason": "..."}`；其余任何东西、超时、API 错误或缺 key 都是 `needs_human`。它只能降级：唯一的合并需要一个通过的门槛与 `auto_merge`。
