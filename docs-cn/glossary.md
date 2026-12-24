@@ -41,3 +41,28 @@
 | staging ring | 暂存环 | KV 磁盘流式与冷读取的小缓冲 |
 | paired standard error | 配对标准误 | 精度测量的误差条 |
 | fold (in) | 折进 | 短文本部分并入批量窗口读取 |
+| adapter | 适配器 | v0.11.0 起统一设置，替代 5 个 control-vector*/cvec-* 旧设置；LoRA、控制向量保留 |
+| frozen tier (`--diag-tier-frozen`) | 冻结层级 | placement.md 专页主题 |
+| reproducible mode (`--reproducible`) | 可复现模式 | 与冻结层级分工见 placement.md |
+| codeword window | 码字窗口 | STQ 网格编码；W16/W18 保留原文 |
+| terse block | 简短块 | Qwen Sharp 的 `terse` |
+| late-edit checkpoint | 迟到编辑检查点 | flag 名 `late-edit-checkpoint` 保留 |
+| socket activation (`listen-fd`) | 套接字激活 | systemd 场景 |
+| integrated GPU | 集成 GPU | 沿用 arm64.md 译法 |
+| striping / banded | 条带化 / 带状 | peer 放置策略 |
+| uniform-rate / mixed-rate | 统一速率 / 混合速率 | peer/split 的速率模式 |
+| nucleus sampling | 核采样 | 首现括注原文 |
+| persistent kernel | 持久 kernel | peer 统一速率路径 |
+| stop (`--prompt-cache-every`) | 停留点 | 消息内检查点位置 |
+| admission ticket | 准入票据 | 共享提示词准入 |
+| held-prompt permit | 已持有提示词的许可 | 共享提示词准入 |
+| prompt handle | 提示词句柄 | `basalt_requests_waiting` 口径 |
+| commit charge | 承诺内存 | RAM 与承诺分开判断 |
+| checkpoint pool | 检查点池 | `--checkpoint-pool-mib` |
+| 8-bit pack | 8 位包 | Muse Glimmer MXFP8 |
+| tensor mode (`--gpu-mode tensor`) | 张量模式 | Mistral 5 Nano 多卡 |
+| config editor | 配置编辑器 | 网页控制台；cogwheel 译齿轮 |
+| tip | 打赏 | 与 sponsor/赞助相区别 |
+| worktree | 工作树 | git worktree |
+| granule (VMM granule) | granule | 保留，首现括注"分配粒度" |
+| host VMM / carve-out / copy-on-write / leader / follower / stride / sub-24 | 保留原文 | 首现可括注 |

@@ -1,13 +1,13 @@
 # 配置参考
 
-> 译自 [docs/configuration/index.md](../../docs/configuration/index.md)｜基线 commit `c9873e392`（2026-12-22 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/index.md](../../docs/configuration/index.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 所有设置：服务器选项、引擎参数与采样字段。对速度与精度的影响：[运行](../running.md)、[精度](../precision/index.md)。
 
 - [设置的给出方式](#设置的给出方式) · [自动设置](#自动设置) · [服务器](#服务器) · [模型与 GPU](#模型与-gpu)
 - [上下文与 KV 缓存](#上下文与-kv-缓存) · [专家缓存与内存](#专家缓存与内存) · [提示词处理](#提示词处理) · [草稿](#草稿)
-- [槽](#槽) · [对话缓存](#对话缓存) · [视觉](#视觉) · [控制向量](#控制向量) · [Responses 输出中的思考](#responses-输出中的思考) · [导入的 Responses 历史](#导入的-responses-历史)
-- 分页：[模型与路由](models.md)、[采样](sampling.md)、[自适应层级](adaptive.md)、[示例](examples.md)、[检查配置文件](config-check.md)、[doctor 的 JSON 报告](doctor-json.md)、[诊断](diagnostics.md)（诊断与测量参数、`basalt-bench`、`basalt-plan`、环境变量）
+- [槽](#槽) · [对话缓存](#对话缓存) · [视觉](#视觉) · [适配器与控制向量](#适配器与控制向量) · [Responses 输出中的思考](#responses-输出中的思考) · [导入的 Responses 历史](#导入的-responses-历史)
+- 分页：[模型与路由](models.md)、[适配器](adapters.md)、[采样](sampling.md)、[自适应层级](adaptive.md)、[冻结层级与可复现模式](placement.md)、[示例](examples.md)、[检查配置文件](config-check.md)、[doctor 的 JSON 报告](doctor-json.md)、[诊断](diagnostics.md)（诊断与测量参数、`basalt-bench`、`basalt-plan`、环境变量）
 
 ## 设置的给出方式
 
@@ -46,9 +46,9 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 | `peer-exclusive` | 仅 Flash-Next。仅在有副卡、且完整专家套装放不进空闲 RAM 而去掉副卡份额后放得下时才开 |
 | `resident` | 仅 Flash-Next。高于安全下限的空闲 RAM，上限为 GPU 不持有的专家。Windows 与 WSL2 上，副本页锁定时，它的整个 arena（专家、自适应交换的空位与提示词路径的出借区）还被限制在机器总 RAM 的 45%：上限先装最热的专家，且当上限容得下整个专家集、专家跑在一张卡上时保留出借区（peer 启动只钉住专家与空位） |
 | `pool-affinity` | `auto` |
-| `pool-workers` | 物理核数减主机线程；混合 CPU 上为 P 核减一再加 E 核，且最初几个解码窗口会拿该数对半 E 核的数实测并留更快者（一行 info 点名；Inkling 2 Mini 不做实测、直接跑半 E 核数） |
+| `pool-workers` | 物理核数减主机线程；混合 CPU 上为 P 核减一再加 E 核（Linux 内核列出的低功耗 E 核不分配工作线程），在八分之一的逻辑 CPU（至少两个）不会保持空闲的地方再减去，且最初几个解码窗口会拿该数对半 E 核的数实测并留更快者（一行 info 点名；Inkling 2 Mini 不做实测、直接跑半 E 核数） |
 
-混合 CPU 上既未给 `pool-workers` 也未给 `pool-affinity` 时，池在最初的解码窗口上给两个数计时：P 核减一再加半 E 核，与 P 核减一再加全部 E 核。留更快的那个；差距在 2% 以内留较小的数。给定的 `pool-workers` 跳过实测、直接跑该数。
+混合 CPU 上既未给 `pool-workers` 也未给 `pool-affinity` 时，池在最初的解码窗口上给两个数计时：P 核减一再加半 E 核，与 P 核减一再加全部 E 核。第二个数在主机线程之外留出八分之一的逻辑 CPU（至少两个），因此在无 SMT 的混合 CPU 上更低（8 个 P 核与 16 个 E 核上为 20），但绝不低于第一个；两者相等时什么都不实测。留更快的那个；差距在 2% 以内留较小的数。给定的 `pool-workers` 跳过实测、直接跑该数。
 实测只比较这两个数，不试它们之间的数。某些混合 CPU 上两者之间的数比两者都快，因此自动选择未必落在给定 CPU、模型与量化下最快的数上；
 那种情况下用 `basalt-bench` 试几个 `--pool-workers` 值可能是值得的。
 
@@ -63,6 +63,7 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 | `alias` | entry only | 字符串 | 文件中的名字 | API 报告的模型名。 |
 | `host` | server | 地址 | `127.0.0.1` | 监听地址。`0.0.0.0` 服务整个网络；绝不于无 `api-key` 时使用。 |
 | `port` | server | 整数 | `8080` | TCP 端口。 |
+| `listen-fd` | server | 整数 | 无 | 在该描述符上已打开的监听 TCP 套接字上服务（systemd 套接字激活传入 `3`），而不是绑定 `host` 与 `port`。其他任何值都会停止启动。`web-port` 仍绑定自己的端口。仅 Linux。 |
 | `pool-spread` | server | 开关 | 关 | 在请求池里，没有会话 ID 的请求先按负载路由（有空位且没在读提示词的副本优先），提示词前缀匹配作平局裁决。 |
 | `web-host` | server | 地址 | `127.0.0.1` | 页面的监听地址。需要 `web-port`。 |
 | `web-port` | server | 整数，非 `port` | 无（单端口） | 页面独占的端口。页面、其数据、`/status` 与模型控制监听在 `web-host`/`web-port`，客户端 API（`/v1/*`、Anthropic、Kobold、`/metrics`）监听在 `host`/`port`；每方对另一方的路由答 404，`/health` 两边都答，`api-key` 守护两边。省略时：一个端口服务一切。[运行](../running.md#页面独占端口--web-port) |
@@ -86,6 +87,7 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 | `health-loading` | server | `200` 或 `503` | `200` | 模型加载期间（启动加载、切换、唤醒）`GET /health` 的应答：`200` 回 200 带 `"loaded": false` 与加载百分比；`503` 回 503 带同样字段加 `progress`（0..1）与 `message`，供把任何 200 当作就绪的前置代理使用。 |
 | `debug` | server | 开关 | 关 | 每请求一行日志，及模型原始文本。 |
 | `request-lines` | server | 开关 | 关 | 在 stdout 回显每请求摘要。 |
+| `log-colors` | server | `auto`、`on` 或 `off` | `auto` | 服务器控制台日志中的 ANSI 颜色：`auto` 给终端上色，除非设了 `TERM=dumb` 或 `NO_COLOR`；`on` 总是上色；`off` 关闭颜色。覆盖 `BASALT_LOG_COLORS`。 |
 | `gbnf-grammar` | server | `on`、`off` | off | `on`：任何生成 API 上的请求可用其自己的 `grammar`（GBNF）或 `grammar_schema`（JSON schema）约束文本；off：这样的请求得 400。两种情况下工具与响应格式的文法都用 `grammar` 的。[采样](sampling.md#可选采样器与原始文法) |
 | `more-samplers` | server | `on`、`off` | off | `on`：请求可设 `tfs`、`typical`、`top_a`、`xtc_*`、`dynatemp_*` 与 `smoothing_*`（它们需要 `top_k` 1 到 64）；off：这样的请求得 400。[采样](sampling.md#可选采样器与原始文法) |
 | `session-headers` | server | 逗号分隔的头名 | 无 | 在内置列表（`x-opencode-session-id`、`x-session-id`、`x-claude-code-session-id` 等）之前优先读取的请求会话 id HTTP 头；请求体的 `session_id` 最后。该 id 选出持有对话的槽。 |
@@ -94,6 +96,7 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 | `tfs`、`typical`、`top-a`、`xtc-threshold`、`xtc-probability`、`dynatemp-min`、`dynatemp-max`、`dynatemp-exponent`、`smoothing-factor`、`smoothing-curve` | server | number | 模型文件的 `sampling`，否则关 | 请求省略该字段时的默认；其采样器被打开时需要 `more-samplers` `on`。取值范围：[采样](sampling.md)。 |
 | `thinking-temperature` | server | number >= 0 | 模型文件的 `sampling`，否则关 | 请求省略该字段时的默认 `thinking_temperature`：思考块的 temperature；`temperature` 在 `</think>` 之后生效。见[采样](sampling.md)。 |
 | `reasoning-effort` | entry or engine | `none`、`low`、`medium`、`high`、`xhigh` 或 `max` | 未设（模板默认） | 未指名档位、思考开关或预算的请求的推理档位。见[采样](sampling.md)。 |
+| `terse` | entry or engine | 开关 | 关 | 为未设 `chat_template_kwargs.terse` 的请求把 Qwen Sharp 简短块追加到提示词；请求自己的值优先。仅 Qwen4。见[采样](sampling.md)。 |
 | `reasoning-budget-tokens` | entry or engine | 整数 | `0` | 未指名预算的请求的思考预算。请求自己的值优先。 |
 | `reasoning-wrap-up` | entry or engine | `model` 或 `bare` | `model` | 到达思考预算时，`bare` 只写闭合标记。`model` 在可用且放得下时加上模型的收尾句。见[采样](sampling.md#思考)。 |
 | `thinking-loop-tokens` | entry or engine | 整数 | `256` | 一个 token 连续重复此时数即结束思考；`0` 关闭。 |
@@ -108,6 +111,16 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 | `script` | server | 字符串，可重复 | 一句简短问候 | mock 引擎依次给出的回答；最后一个重复。 |
 | `tokenizer` | server | 目录 | `pack/full/tokenizer` | mock 引擎的分词器（缺省时为字节分词器）。 |
 
+### JSON Schema 模式
+
+文法转换器支持正则表达式的子集，以 `^` 与 `$` 锚定；字符串字段的 `pattern` 成为模型必须满足的 GBNF 规则。支持：字面文本、`.`、带范围与取反的字符类（`[a-z]`、`[^0-9]`）、简写类 `\d`（`[0-9]`）、`\D`、`\w`（`[A-Za-z0-9_]`）、`\W`、`\s`（ASCII 空白：空格、制表符、LF、VT、FF、CR）与 `\S`、分组 `(...)` 与 `(?:...)`、交替 `|`，以及量词 `*`、`+`、`?`、`{m,n}`（结尾的 `?` 被接受，且由于匹配是锚定的，不改变哪些字符串通过）。转义 `\n`、`\t`、`\r`、`\\`、`\"`、`\[`、`\]`、`\-`、`\xNN`、`\uNNNN` 与 `\UNNNNNNNN` 指它们拼出的字符。简写在字符类内也有效（`[\d]` 即 `[0-9]`）。
+
+pattern 匹配解码后的字符串值；文法规则匹配它的 JSON 编码。可打印字符原样出现；`"`、`\` 与控制字符以它们的 JSON 转义出现（`\"`、`\\`、`\t`、`\n`、`\r`、`\f`、`\b`，没有短转义的控制字符为 `\u00xx`）。因此 pattern 字符串始终留在其引号内、且始终解码为合法 JSON：`.` 与取反类吞不掉闭合引号或分隔符，原始控制字节也绝不会出现在字符串内。
+
+不支持：单词边界断言 `\b` 与 `\B`、环视形式 `(?=`、`(?!`、`(?<=` 与 `(?<!`、pattern 内部的锚、无锚的 pattern，以及字符类内的取反简写（`\D`、`\W`、`\S`）。
+
+转换器遇到该子集之外的 pattern 时，会为那个字段接受任何字符串，并按文法各记一次警告（`basalt grammar: warning: unsupported JSON Schema pattern ...`）。请求仍可能成功，因此 200 响应不是 pattern 被强制的证据。依赖 pattern 时请在应用中验证结果。
+
 ### Responses 请求中允许的工具
 
 `/v1/responses` 接受 `type: "allowed_tools"` 且 `mode: "auto"` 或 `"required"` 的 `tool_choice`。
@@ -120,7 +133,7 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 | 设置 | Where | 类型、取值 | 默认 | 作用 |
 | --- | --- | --- | --- | --- |
 | `gpu` | entry or engine | `"0"`、`"0,1"`、`"all"` | 仅 GPU 0 | 卡，编号同 `nvidia-smi`。第一块是主卡；`all` 是按序的全部可见卡。未设置且可见多于一块卡：启动时一次警告。`basalt` 与 `basalt-bench` 也接受它。[GPUs](gpus.md) |
-| `gpu-mode` | entry or engine | `"peer"`、`"split"`、`"pool"`（仅服务器）；`"tensor"` 可解析但所有模型都拒绝 | 无 | 卡如何协同。`gpu` 指名两块及以上时必需，一块时报错。`basalt` 与 `basalt-bench` 也接受它。[GPUs](gpus.md#模式) |
+| `gpu-mode` | entry or engine | `"peer"`、`"split"`、`"pool"`（仅服务器）；`"tensor"`（Qwen4-35B-A3B 与 Mistral 5 Nano，两块卡） | 无 | 卡如何协同。`gpu` 指名两块及以上时必需，一块时报错。`basalt` 与 `basalt-bench` 也接受它。[GPUs](gpus.md#模式) |
 | `gpu-share` | entry or engine | `"3,1"` | 按模式 | 相对份额，每卡一个正数、按 `gpu` 顺序。`basalt` 与 `basalt-bench` 也接受它。[GPUs](gpus.md#份额) |
 | `peer-reserve-mib` | entry or engine | MiB 或列表 | 600 | 每个副卡在其专家与提示词缓冲之外保持空闲的显存（列表按 `gpu` 顺序每副卡一个值）。启动说副卡缓冲放不下时调高它。[GPUs](gpus.md#两块-16-gb-卡) |
 
@@ -131,8 +144,8 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 | --- | --- | --- | --- | --- |
 | `max-context` | entry or engine | token | 8192 | 最长上下文。每个槽都能用到。KV 缓存随之增长。 |
 | `kv` | entry or engine | Flash-Next 与 Qwen4-35B-A3B：`fp16`、`int8`、`nvfp4`、`k8v4`、`k8v5`（实验）；DeepSeek：`fp8`、`fp16`；Qwen3.8-27B：`fp16`、`int8`、`nvfp4`、`k8v5`（实验）；Qwen3.6-35B-A3B：`fp16`、`int8`、`nvfp4`、`k8v5`（实验）；Hy4-flash：`fp16`、`fp8`、`f32`；Inkling 2 Mini：`fp16`、`fp8`、`int8`、`nvfp4`；ERNIE-5.5-Flash：`fp8`、`fp16`；Gemma 4：`fp16`、`fp8`；Mistral 5 Nano：`fp8`、`int8`；Muse Glimmer 1.5：`fp16`、`fp8`、`int8`、`nvfp4` | Flash-Next `fp16`、Qwen4-35B-A3B `fp16`、DeepSeek `fp8`、Qwen3.8-27B `fp16`、Qwen3.6-35B-A3B `fp16`、Hy4-flash `fp16`、Inkling 2 Mini `fp16`、ERNIE-5.5-Flash `fp8`、Gemma 4 `fp16`、Mistral 5 Nano `fp8`、Muse Glimmer 1.5 `fp16` | KV 存储。Qwen3.8-27B：单卡且非 `kv-resident` 时 `int8` 每位置内存约为 `fp16` 的一半，`nvfp4` 约四分之一（[指南](../models/qwen38-27b.md#内存)）。Flash-Next 与 Qwen4-35B-A3B：`int8` 显存减半（Qwen4-35B-A3B 推荐；`fp16`、`int8`、`nvfp4` 为实测值，[指南](../models/qwen4-35b-a3b.md#内存与卡)）；`nvfp4` 是旋转后的 4 位（每 16 值一个 E4M3 规模的 E2M1 码），内存约为 `int8` 的一半，常驻或流式窗口共用；`k8v4` 保持 K 为 int8、V 为 4 位（每单元 816 字节，对 `int8` 的 1,056）；`k8v5` 两侧都旋转、K 打包为 Q8_0、V 打包为 Q5_1（Flash-Next 每单元 928 字节，为 fp16 的 45.3%；Qwen3.8-27B 每位置 29 KiB 对 `int8` 的 33；Qwen3.6-35B-A3B 9.1 KiB 对 10.3）；`k8v4` 不与 `kv-resident` 同用，`k8v5` 把每个单元保持在一块卡上。DeepSeek：`fp8` 按模型参考舍入（FP8 窗口行、FP4 压缩行与索引键，每位置 920 字节）；`fp16` 保留未舍入值（每位置 3,200 字节）。Hy4-flash：`fp8` 以 FP8 存稀疏层的潜行，`f32` 以 fp32 保留它们（`fp16` 内存的两倍）。Inkling 2 Mini：`fp8` 使全注意力缓存减半（E4M3、单位规模），`int8` 存带每 64 通道一个 fp16 规模的有符号 8 位码（每位置 18 KiB），`nvfp4` 在 8 次全注意力访问上存每 16 通道一个 E4M3 规模的 E2M1 码（每位置 10 KiB；固定滑动窗口环保持 FP8；[指南](../models/inkling2.md#内存)）。ERNIE-5.5-Flash：`fp8` 存压缩的 HCA 行（128:1）、FP8 MLA-DSA 潜行与 MXFP4 索引键（每位置约 4.5 KB，对 `fp16` 约 8.7 KB；[指南](../models/ernie55.md#内存)）。Gemma 4：`fp8` 以单位规模 E4M3 存注意力缓存（[指南](../models/gemma4.md)）。Muse Glimmer 1.5：`int8` 存带每 64 通道一个 fp16 规模的有符号 8 位码（每位置每层 272 字节，对 `fp16` 的 512），`fp8` 单位规模 E4M3，`nvfp4` 按 Meta 的配方：13 个全局层存每 16 通道一个 E4M3 规模的 E2M1 码（每位置每层 144 字节）、39 个窗口层保持 fp16（[指南](../models/museglimmer.md#内存)）。Mistral 5 Nano：`fp8` 按发布的方式存稀疏注意力的行（每 128 通道一个 2 的幂规模的 E4M3，每位置每层 528 字节），`int8` 以带每 128 通道一个规模的有符号 8 位码存同样的行。模型拒绝其他模型的值并点名接受的那些；`/v1/models` 按模型以 `kv` 列出它们（[models](models.md#请求与轮次)）。 |
-| `kv-resident` | entry or engine | 单元数（Flash-Next 与 Qwen4-35B-A3B：最小 20,480）或 `0` | 0 | Qwen3.8-Flash-Next、Qwen4-35B-A3B 与 Qwen3.8-27B。N 个 KV 单元留在显存，其余在钉住的 RAM。Flash-Next 与 Qwen4-35B-A3B：每个槽以此方式流式传输自己的 K/V；`int8`、`k8v5` 与 `nvfp4` 槽共享批量窗口，输出与常驻缓存逐位一致。Qwen3.8-27B：每个注意力层把前 N 个位置留在卡上，每个解码 token 经总线读其余部分，解码随每步变慢（[指南](../models/qwen38-27b.md#内存)）；输出不变。 |
-| `kv-disk` | entry or engine | 目录 | 无（关） | Qwen3.8-Flash-Next 与 Qwen4-35B-A3B。把流式的 INT8 K/V 块以 `DIR` 里的磁盘 backing（无缓冲 `DirectFile` I/O），RAM 里只留显存常驻槽、紧凑规模与一个小暂存环。需要 `--kv int8`、显式的正 `--kv-resident N`（最小 20,480）与单条活动对话。 |
+| `kv-resident` | entry or engine | 单元数（Flash-Next 与 Qwen4-35B-A3B：最小 20,480；自 10 个验证行起，每行 2,056 个单元）、`host` 或 `auto`（Muse Glimmer 1.5），或 `0` | 0 | Qwen3.8-Flash-Next、Qwen4-35B-A3B 与 Qwen3.8-27B：N 个 KV 单元留在显存，其余在钉住的 RAM（Flash-Next/Qwen4-35B-A3B 上 `int8`、`k8v5` 与 `nvfp4` 槽共享批量窗口；Qwen3.8-27B 把前 N 个位置留在卡上、经总线读其余部分，[指南](../models/qwen38-27b.md#内存)）。Muse Glimmer 1.5：`host` 以 NVIDIA 主机 NUMA VMM（映射进 GPU 的钉住主机 RAM）为 13 个全局层的弹性 KV 缓存单元兜底，同时把滑动窗口环留在显存；`auto` 把放得下的全局层尽量留在显存、只把溢出部分放到主机 NUMA VMM；数值 N > 0 被拒绝。 |
+| `kv-disk` | entry or engine | 目录 | 无（关） | Qwen3.8-Flash-Next 与 Qwen4-35B-A3B。把流式 K/V 块以 `DIR` 里的磁盘兜底（无缓冲 `DirectFile` I/O），RAM 里只留显存常驻槽、紧凑规模与一个小暂存环。支持 `--kv int8`（码 + 规模）与未量化的 `--kv fp16`（原始 FP16 块）。需要显式的正 `--kv-resident N`（最小 20,480；自 10 个验证行起，每行 2,056 个单元）与单条活动对话。 |
 | `rope-scaling` | entry or engine | `none`、`linear`、`yarn` | 模型的，否则 `none` | Flash-Next 与 Qwen3.8-27B。扩展到训练长度之外（Qwen3.8-27B：`--max-context` 至多 262,144 x `rope-scale`）。运行期间固定，且改变每个位置的旋转、短提示词也一样（[精度](../precision/qwen38-27b.md#超过-262144-的上下文)）。 |
 | `rope-scale` | entry or engine | number | 模型的，否则 1 | Flash-Next 与 Qwen3.8-27B。`linear` 与 `yarn` 的因子。 |
 | `rope-freq-base`、`rope-freq-scale` | entry or engine | number | 0（模型自带） | Flash-Next 与 Qwen3.8-27B。RoPE 原始值。不了解就保持 0。 |
@@ -146,8 +159,8 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 | `vram-reserve-mib` | entry or engine | MiB | 未设：各模型自带的富余（Flash-Next 700，槽过少的卡上降为 300；Qwen4-35B-A3B 544（Windows 与 WSL2 上 700，它们会页调设备内存），槽过少的卡上同样降为 300；Gemma 4、Inkling-2-Mini 与 Muse Glimmer 1.5 1 GiB；Hy4-flash 单卡 1536、拆分时每卡 512；Mistral 5 Nano 512 MiB） | 主卡上为图、暂存与 head 保持空闲的显存。Flash-Next 与 Qwen4-35B-A3B 还会在其之外计入专家缓存加载后所取的东西（窗口缓冲与图、最初几个请求分配的），因此引擎就绪后与请求之间这些是空闲的，只有请求的暂存从中支出。给定的值在所有模型上含义相同并被保留，包括 0。唯一的例外是模型需要的下限（Linux 128 MiB、Windows 与 WSL2 256，驱动会在其以下页调；GLM 的晚加载空间可将其抬得更高）：更小的值被抬到下限，启动日志的 `VRAM reserve` 行会说明。Inkling-2-Mini 按所要求的预留定其溢出与会话尺寸，并拒绝满足不了的加载。 |
 | `resident-experts` | entry or engine | 开关 | 有 profile 时开 | Qwen3.8-Flash-Next 与 Qwen4-35B-A3B。把 GPU 不持有的专家保持在页锁定的 RAM。RAM 紧张时回退为文件映射。 |
 | `resident-budget-gib` | entry or engine | GiB | auto | RAM 中的专家至多 N GiB，最热优先。 |
-| `mmap-experts` | entry or engine | 开关 | 关 | Qwen3.8-Flash-Next 与 Qwen4-35B-A3B。用文件映射代替 RAM 副本。重启后的最初几轮因缺页调入而更慢，基准测试应丢弃它们。 |
-| `shared-expert-arena` | entry or engine | 文件路径 | 关 | Qwen3.8-Flash-Next 与 Qwen4-35B-A3B。跨进程共享一个常驻 arena 文件（放到 `/dev/shm`）。 |
+| `mmap-experts` | entry or engine | 开关 | 关 | Qwen3.8-Flash-Next、Qwen4-35B-A3B 与 Mistral 5 Nano。用文件映射代替 RAM 副本（Mistral 5 保持显存的家钉住、卡外专家经 mmap 兜底）。重启后的最初几轮因缺页调入而更慢，基准测试应丢弃它们。 |
+| `shared-expert-arena` | entry or engine | 文件路径 | 关 | Qwen3.8-Flash-Next 与 Qwen4-35B-A3B。跨进程共享一个常驻 arena 文件（放到 `/dev/shm`）。第一个引擎填充它。随后的引擎在源文件未变时复用它。替换或修改包之后要用新的 arena 文件。 |
 | `expert-profile` | entry or engine | 文件 | `data/profiles/<arch>-<layers>x<experts>.prof` | 哪些专家从显存开始。 |
 | `expert-profile-save` | entry or engine | 文件 | 关 | Qwen4-35B-A3B 与 Flash-Next。退出时与请求之间保存自适应层级学到的放置。下一次启动读取它。 |
 | `expert-profile-save-every` | entry or engine | 分钟 | 10（`0` = 仅退出时） | 两次保存之间的最少分钟数。定期保存等最后一个活动请求结束。零为仅退出时保存。 |
@@ -155,7 +168,7 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 | `vram-elastic` | entry or engine | 开关 | 关 | 仅 Flash-Next。分段持有专家缓存，使 `POST /v1/vram` 能在请求之间借出显存（[有请求运行时排队](../running.md)）。 |
 | `vram-segment-mib` | entry or engine | MiB，至少 64 | 512 | 仅 Flash-Next。`vram-elastic` 的段大小。 |
 | `ple-io` | entry or engine | `direct`、`ram` | `direct` | Qwen4-35B-A3B、DeepSeek 与 Hy4-flash（有 n-gram 表的模型）。`direct`：行以 4 KiB 读取从 SSD 读，表不占自己的 RAM；`ram`：整表启动时锁在 RAM（系统给透明大页时在其上），读行更快、占 RAM。旋转磁盘需要 `ram`。Linux 上锁由 GPU 驱动持有，因此进程的锁内存上限（`ulimit -l`、systemd `LimitMEMLOCK`）不构成限制。 |
-| `ple-row-cache` | entry or engine | 行数 | 1048576（`0` = 关） | Qwen4-35B-A3B。已取 n-gram 行的有界缓存，每行 90 字节。 |
+| `ple-row-cache` | entry or engine | 行数 | 1048576（`0` = 关） | Qwen4-35B-A3B 与 DeepSeek V4.1。`--ple-io direct` 下已取 n-gram 行的有界缓存。行大小取决于包。索引先占用每槽 8 字节；行数据随缓存填满而分配。`--ple-io ram` 则加载整表。 |
 | `ple-inflight` | entry or engine | 整数，至少 1 | 256 | Qwen4-35B-A3B。`ple-io direct` 下 n-gram 表的在途 SSD 读取数。 |
 | `expert-cache` | entry or engine | `auto` 或数量 | `auto` | 显存中保留的专家 blob。`auto` 取权重、会话与预留之后放得下的量。给定的数量被精确满足，否则启动以一行消息拒绝（放得下的量、空闲显存、预留）；绝不缩水。 |
 | `ram-reserve-mib` | entry or engine | MiB | 2048 | 留给系统其余部分的空闲 RAM。专家层级在引擎自身主机缓冲之后取高于它的部分，服务期间的 RAM 守卫守住它。`0` 不留且关闭守卫。[内存下限](../running.md#内存下限) |
@@ -219,11 +232,13 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 | --- | --- | --- | --- | --- |
 | `prompt-cache` | entry or engine | 整数 | 6 | 一条对话保留的检查点数，Flash-Next 上每个约 118 MB RAM。`0` 每个提示词都从头读。 |
 | `checkpoint-pool-mib` | entry or engine | MiB | 4096 | 所有槽的检查点共享的页锁定 RAM，启动即持有（从不超过槽能放下的量）。池以加载后剩余的主机 RAM 为上限；Flash-Next 在其 RAM 副本之前先持有一条对话的检查点，因此槽绝不从专家手中拿 RAM。超出后最久未用的检查点离开。要求的池低于两个检查点会停止启动；RAM 上限使其低于两个时则带警告关闭，启动继续、无池。 |
-| `prompt-cache-every` | entry or engine | token | 16384（`0` = 关） | 仅 Flash-Next。每新读 N 个 token 也做检查点（仅 RAM）。 |
+| `prompt-cache-every` | entry or engine | token | `0`（关） | 单卡时，在 N token 的倍数处最多在 RAM 保留四个检查点，使被修改的消息能从修改之前继续。需要 `--prompt-cache`。Muse Glimmer 需要 2048 的倍数以对齐其提示词分块。Qwen4-exp 包（Flash-Next、Qwen4-35B-A3B）需要每个专家都在专家缓存中，且读取在检查点处被切断时舍入可能不同。 |
+| `late-edit-checkpoint` | entry or engine | 开关 | 关 | 为长文本末尾附近的编辑多存一个更早的边界。需要一个槽、一个备用检查点，且没有 RAM 或磁盘对话层级。[Mistral 5 Nano](../models/mistral5.md#内存) 在已完成提示词遍历时用 1 到 256 的 `prompt-cache-root`。[Muse Glimmer](../models/museglimmer.md#内存) 在单卡、`kv-resident` 设为 `host` 且 `prompt-cache-every` 关闭时用该轮前最后一个完整分块。 |
 | `prompt-cache-root` | entry or engine | token | 2048（`0` = 从不） | 系统提示词不短于此长度时在其末尾做检查点。 |
 | `turn-token` | entry or engine | token id | 包自带的 | 开启一个聊天轮的 token；检查点放在它前面。 |
 | `tail-role-token` | entry or engine | token id | -1（关） | 以此 token 开头的短尾随轮保留其前面的检查点。 |
-| `conversation-cache-mib` | entry or engine | MiB | 0（关） | 驻留对话的 RAM 预算，含空闲槽自持的，驻留期间页锁定持有。 |
+| `conversation-cache-mib` | entry or engine | MiB | 0（关） | 驻留对话的 RAM 预算，含来自空闲槽的。 |
+| `conversation-cache-page-lock` | entry or engine | `"on"` 或 `"off"` | on | 页锁定驻留对话的 RAM 层级。`"off"` 时该层级仍工作，OS 可以换出其页。 |
 | `conversation-cache-prefault-mib` | entry or engine | MiB | 0（关） | 可选的 Qwen4 对话驻留主机缓冲后台准备。启用时就绪与在途缓冲共享 RAM 缓存预算。 |
 | `conversation-cache-slots` | entry or engine | 整数 | 4 | 普通驻留对话的上限；空闲槽在同一 RAM 预算内有自己的数量限额。 |
 | `conversation-cache-min-free-mib` | entry or engine | MiB | 2560 | 驻留时保持空闲的物理 RAM。 |
@@ -238,6 +253,8 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 
 开启 `conversation-cache-mib` 时，每个驻留对话都计入那份 RAM 预算，含空闲槽自持的。空闲槽驻留保持自己的数量限额（至多 `max-running` 与 `conversation-cache-slots` 二者中较大者）。腾空间时先丢弃保留的 K/V，再驱逐任何驻留；普通驻留先于空闲槽驻留被驱逐。大于可用 RAM 预算的镜像进不了缓存；磁盘层级可以收走它。RAM 层级关着时，空闲槽驻留仍用物理 RAM 准入地板。`/metrics` 的 `conversation` 对象把两类驻留都计入 `parked` 与 `bytes`。
 
+在 `/metrics` 中，`conversation.bytes` 还包括保留的可分页复用缓冲。驻留日志中，"of the tier page-locked" 报告整个层级当前锁定的总量。Linux 的 `Mlocked` 与 `VmLck` 计数衡量 OS 锁定的内存，不含 CUDA 注册的主机缓冲（如专家存储）。
+
 ## 视觉
 
 <!-- flag rows: server engine -->
@@ -245,6 +262,7 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 | --- | --- | --- | --- | --- |
 | `vision` | entry or engine | `off`、`dynamic`、`cpu`、GPU 编号 | `off` | 图像输入。GPU 编号在该卡上跑一个 sidecar（占其专家缓存的一份）。`cpu` 慢。需要带视觉投影器的模型。每图 32 MiB 与 6400 万像素。[运行](../running.md#视觉--vision) |
 | `vision-exe` | entry or engine | 路径 | 无 | GPU 编号或 `cpu` `vision` 的 sidecar 编码器可执行文件。默认：引擎二进制旁的 `basalt-vision`（带引擎的后缀，Windows 上 `.exe`）。 |
+| `vision-cache-mib` | entry or engine | MiB | 1024 | 每个编码器编码后的图像与视频的服务器缓存。把它抬到嵌入总尺寸之上以复用长视频。活动请求可超出该预算。0 为用后即弃。`media-cache` 开启时，已验证的字节也占 RAM。引擎句柄缓存有自己的上限。 |
 | `media-cache` | entry or engine | 开关 | 关 | 配 `vision` `dynamic`：引擎支持时，之前见过的图像按引擎仍持有的嵌入发给引擎，不再重新编码。 |
 | `image-url-host` | server | `HOST` 或 `HOST:PORT`，可重复 | 无 | 允许其他机器用此主机的 `http(s)` 图像 URL。[图像来源](image-sources.md) |
 | `image-dir` | server | 目录，可重复 | 无 | 允许其他机器用此目录下的图像文件。[图像来源](image-sources.md) |
@@ -253,19 +271,14 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 
 诊断参数：[诊断](diagnostics.md)。
 
-## 控制向量
+## 适配器与控制向量
 
-加到残差流上的 GGUF 控制向量。服务器的 `sampling.experimental_speed_projection` 为其请求切换它：`false` 使请求按原始模型运行、逐位一致。一个引擎只有一个开关，由所有运行中的槽共享。
-拆分或 peer 的提示词阶段在每块卡上都保持它：每个阶段把向量施加到其所读的被引导层。
+模型旁边的[适配器](adapters.md)，每个都是一个自己的模型名：LoRA 适配器，以及残差流上的控制向量。
 
 <!-- flag rows: server engine -->
 | 设置 | Where | 类型、取值 | 默认 | 作用 |
 | --- | --- | --- | --- | --- |
-| `control-vector` | entry or engine | 文件 | 关 | 仅 Flash-Next。规模 1 的一个向量。 |
-| `control-vector-scaled` | entry or engine | `FILE:SCALE[,...]` | 关 | 仅 Flash-Next。向量及其规模。 |
-| `control-vector-layer-range` | entry or engine | `A B` | 1 到最后一层 | 仅 Flash-Next。施加于其上的层，含两端。 |
-| `cvec-mode` | entry or engine | `add`、`project` | `add` | 仅 Flash-Next。`add`：h += s v。`project`：h -= s (h.v) v。 |
-| `cvec-dir` | entry or engine | `per-layer`、`single:L` | `per-layer` | 仅 Flash-Next。每层自己的方向，或处处用层 L 的。 |
+| `adapter` | entry only | 文件、`{"file": FILE, "scale": S, "layers": [A, B], "mode": "add", "decode-only": true}` 或列表 | 关 | Flash-Next、Qwen4-35B-A3B、Muse Glimmer 1.5、Mistral 5 Nano 与 DeepSeek 4.1。模型旁边的 LoRA 适配器或控制向量；以 `base` 代替 `model` 时是一个自己的模型名（[适配器](adapters.md)）。 |
 
 ## Responses 输出中的思考
 

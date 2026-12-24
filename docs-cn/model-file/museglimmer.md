@@ -1,6 +1,6 @@
 # Muse Glimmer 1.5 包
 
-> 译自 [docs/model-file/museglimmer.md](../../docs/model-file/museglimmer.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 新译，v0.10.0 发布）｜2026-12-21 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/model-file/museglimmer.md](../../docs/model-file/museglimmer.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-21 译｜[索引与约定](../INDEX.md)
 
 包（`Muse-Glimmer-1.5-30B-NVFP4.basalt`）仅从 Meta 的 NVFP4 发布构建
 （[meta-models/Muse-Glimmer-1.5-30B-NVFP4](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4)，Apache-2.0）：
@@ -74,3 +74,22 @@ python3 tools/convert/convert.py --verify Muse-Glimmer-1.5-30B-NVFP4.basalt --ch
 - **元数据：** `meta.stq` 记录 STQ 格式元数据与逐投影布局（`stq.layout`）；`attn_qgkv` 保持与 NVFP4 包相同的堆叠 `[q, gate, k, v]` 行布局。
 - **校验：** `tools/convert/verify_museglimmer_stq.py` 检查节哈希、张量形状、`STQ_PAIR1` 字节长度，以及对着 BF16 检查点的可选反量化（`tools/convert/test_verify_museglimmer_stq.py`）。
 - **码率图：** 发布于 [Hugging Face](https://huggingface.co/florian862-art/Muse-Glimmer-1.5-30B-STQ-Basalt) 的四档阵容把全部 260 个投影（`52` 层 × `attn_qgkv`、`attn_output`、`ffn_gate`、`ffn_up`、`ffn_down`）以自适应混合码率分配替换（注意力平均比 MLP 多分配 `0.50 bpw`）：`3.50bpw-Attn4.00`（`4.00` attn / `3.00–4.00` MLP、加权平均 `3.59 bpw`）、`3.00bpw-Attn3.50`（`3.25–3.75` / `2.50–3.625`、平均 `3.09 bpw`）、`2.50bpw-Attn3.00`（`2.75–3.25` / `2.00–3.125`、平均 `2.59 bpw`）与 `2.00bpw-Attn2.50`（`2.25–2.75` / `1.625–2.625`、平均 `2.09 bpw`）。
+
+## 8 位包
+
+从 BF16 检查点构建的包把文本模型持有为 MXFP8（类型 46：每 128 值四个 UE8M0 规模字节、然后
+128 个 E4M3 码；形状 `[K, rows]`）与 `general.file_type` 46：
+
+- **张量：** `token_embd.weight` 与 `output.weight`（词表用零行垫补到 128 的整瓦片），以及
+  每层的 `attn_qgkv`、`attn_output`、`ffn_gate_up`（gate 的行、然后 up 的行）与 `ffn_down`。范数是
+  检查点的 BF16 字节。没有张量规模、输入规模或分开的 `ffn_gate` 与 `ffn_up`：混合
+  两种格式的包在打开时按张量的名字被拒绝。
+- **塔与起草器：** `v.` 张量是用 `--vision-from` 给出的 NVFP4 发布的、`dflash.`
+  张量是 `--drafter` 的，如 NVFP4 包一样逐字节。`meta.vision` 记录它们来自的发布
+  （它的 `config.json` 哈希与分片指纹）。
+- **元数据：** `meta.checkpoint` 点名 BF16 检查点与舍入；文本张量的来源是
+  `mxfp8_own`。
+- **校验：** `convert.py --verify PACK --checkpoint BF16_DIR --drafter DIR --vision-from NVFP4_DIR` 重复
+  转换并把每个文本张量与它比较，并把塔与起草器与它们的发布逐字节
+  比较。`tools/convert/test_checkpoint_museglimmer_mx8.py` 转换并校验一个小型合成检查点、检查
+  每个码对着最近的 E4M3 值、并展示一个被改的字节被拒绝。

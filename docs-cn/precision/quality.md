@@ -1,6 +1,6 @@
 # 质量如何测量
 
-> 译自 [docs/precision/quality.md](../../docs/precision/quality.md)｜基线 commit `be8125f3b`｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/quality.md](../../docs/precision/quality.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Basalt 对着存储的全精度参考给模型打分，经由生成 token 的解码路径。
 
@@ -69,6 +69,10 @@ python3 tools/greedy_identity.py --slots bin/basalt --model PACK.basalt -- --exp
 一行的位不依赖它的槽、它在窗口中的位置或窗口的宽度、单独还是批量。可能不同的是
 提示词读取：单独请求按至多 `--short-read` 个 token 的部分经解码窗口读取、槽按批量读它、
 两者是不同的计算（[prefill](qwen38-flash-next.md#prefill)）。所以检查带 `--short-read 0` 运行。
+
+`--prompt-cache-every` 在一条长消息内加停留点、读取在哪里被切决定它如何舍入。在停留点恢复的读取
+给出与带同样停留点的全新读取相同的行、不总是一次读完整条的行；一个读取得到哪些停留点取决于
+它之前缓存了什么。它测得的代价：[Qwen4-35B-A3B](qwen4-35b-a3b.md#消息内的检查点--prompt-cache-every)。
 
 ## Wikitext KLD
 

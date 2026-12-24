@@ -1,6 +1,6 @@
 # 模型与路由
 
-> 译自 [docs/configuration/models.md](../../docs/configuration/models.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/models.md](../../docs/configuration/models.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 多个模型共享一台服务器。请求的 `model` 字段挑一个，同一时刻只加载一个，除非 [`max-loaded-models`](#同时加载多个模型) 允许更多。切换（swap）结束一个引擎进程并启动下一个，或者把它[驻留](#在-ram-中驻留模型)起来。
 
@@ -19,9 +19,9 @@
 }
 ```
 
-- `models`：每个条目有 `model`（相对于配置文件）与可选的 `alias`，即 API 报告的名字。
+- `models`：每个条目有 `model`（相对于配置文件）与可选的 `alias`，即 API 报告的名字。以 `base` 代替 `model` 的条目是另一条目模型上的[适配器](adapters.md)，用自己的一个名字。
 - `engine`：适用于接受它的每个模型。条目自己的值优先。这里两个模型都有 32 GiB 的磁盘预算：Flash Next 继承 16 GiB 的[写队列](../running.md#磁盘上的对话--conversation-cache-disk-mib)上限，DeepSeek 用 4 GiB 覆盖它。
-- `server`：整台服务器共享：`host`、`port`、`web-host`、`web-port`、`allowed-host`、`cors-origin`、`image-url-host`、`image-dir`、`image-remote-only`、`max-payload-mib`、`model-cache-mib`、`max-loaded-models`、`max-queue`、`queue-timeout`、`lazy`、`open`、`debug`、`request-lines`。
+- `server`：整台服务器共享：`host`、`port`、`listen-fd`、`web-host`、`web-port`、`allowed-host`、`cors-origin`、`image-url-host`、`image-dir`、`image-remote-only`、`max-payload-mib`、`model-cache-mib`、`max-loaded-models`、`max-queue`、`queue-timeout`、`lazy`、`open`、`debug`、`request-lines`。
 - 条目接受引擎 flag 及这些服务器选项：`gpu`、`vision`、`max-running`、`kv-pool`、`idle-sleep`、`idle-unload`、`min-free-vram-mib`、`fit-max-tokens`、`grammar`、`video-max-tokens`、推理设置与采样默认值。
 - `version` 为 `2`。旧形状的文件（没有 `models`）会被拒绝。
 - 命令行对每个模型都优先。
@@ -105,6 +105,9 @@
   `[server] queue    timeout: ...`。
 - `/v1/status` 与 `/metrics` 显示 `queue_limits`（限额、等待的请求、每个限额应答过的请求数），以及
   Prometheus 输出 `basalt_queue_refused_total{reason="full"|"timeout"}`。
+
+请求强制工具调用时，即便两个限额都关着，思考与做出该调用也算作一轮。
+随后的请求可以用其他空闲槽，但不能在两遍之间占据那一轮的位置。
 
 ## 切换保留什么
 

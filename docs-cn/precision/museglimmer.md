@@ -1,6 +1,6 @@
 # Muse Glimmer 1.5 精度
 
-> 译自 [docs/precision/museglimmer.md](../../docs/precision/museglimmer.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 新译，v0.10.0 发布）｜2026-12-21 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/museglimmer.md](../../docs/precision/museglimmer.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-21 译｜[索引与约定](../INDEX.md)
 
 Muse Glimmer 1.5 在哪里舍入、以及它的输出如何对比。指南：[Muse Glimmer 1.5](../models/museglimmer.md)。包：[模型文件](../model-file/museglimmer.md)。
 
@@ -9,7 +9,7 @@ Muse Glimmer 1.5 在哪里舍入、以及它的输出如何对比。指南：[Mu
 - **权重是 Meta 的 NVFP4 发布、逐位。** 转换器的校验步骤从包重建每个发布张量并比较字节（[模型文件](../model-file/museglimmer.md#meta-的位未改动)）。
 - **解码是 A16：** 每个乘积对着 bf16 激活取发布的 NVFP4 权重。在八个聊天提示词上 teacher-forced，引擎的解码与同样权重与激活的 fp32 参考相符到平均 KLD 0.00007（top-1 99.6%；未命中的是近平局）。
 - **提示词路径跑 W4A4：** MLP 的激活按发布的静态输入规模舍入到 NVFP4（发布的配方）、注意力投影的带每 token 规模；嵌入保持 A16、提示词路径不跑 head。以 4 位读注意力的投影在提示词之后的行上花 0.008 KLD、并把 16K 提示词读得快约一半（[指南](../models/museglimmer.md#算术)）。
-- **对 BF16 模型**、经质量套件 v2（`--kv int8`、解码）：平均 KLD 0.0493、top-1 93.09%（[下文](#质量套件)）。
+- **对 BF16 模型**、经质量套件 v2（`--kv int8`、解码）：平均 KLD 0.0493、top-1 93.09%（[下文](#质量套件)）；BF16 模型的一个 8 位包打分 0.0084 与 97.19%（[8 位包](#8-位包)）。
 - **贪心 token 不依赖批量或草稿：** 单独、在任何槽里且在其他槽旁边、带草稿或不带，一个请求给出相同的 token；跨多块的拆分给出一块卡的。
 
 ## 权重
@@ -102,5 +102,22 @@ PPL 比率 1.071 +- 0.002。带 `--kv nvfp4` 时同样的行得平均 KLD 0.0538
 对着 `ref_glimmer15_bf16_assistant.safetensors` 复现任意一行：
 
 ```sh
-basalt-bench --model Muse-Glimmer-1.5-30B-STQ-3.50bpw-Attn4.00.basalt --kv fp16 --spec 0 --quality --quality-ref ref_glimmer15_bf16_assistant.safetensors --quality-max-context 36864 --quality-boot 2000
+basalt-bench --model Muse-Glimmer-1.5-30B-STQ-3.50bpw-Attn4.00.basalt --kv fp16 --spec 0 --quality ref_glimmer15_bf16_assistant.safetensors --quality-max-context 36864 --quality-boot 2000
 ```
+
+## 8 位包
+
+8 位包把 BF16 检查点的嵌入、head 与投影舍入到 MXFP8：每 32 值取把最大幅度带进 E4M3 的 448
+以内的最小 2 的幂、每个值除以它并舍入到最近的 E4M3 码（最近偶数）。范数、视觉塔、起草器与
+KV 缓存如 NVFP4 包一样。
+
+- **嵌入：** 一个 token 的行是它的码乘以它们的规模、在 fp32 中精确、然后范数。
+- **解码：** 一个乘积的输入行舍入到 Q8_1（int8 带每 32 值一个 fp16 规模）并在张量核上与
+  MXFP8 权重相乘、每块的点积精确、求和在 fp32 中按一个固定次序（W8A8）：一行的位不
+  依赖窗口的其他行。MLP 的 SwiGLU 在 fp32 中取、舍入到 Q8_1 给 down 投影。
+- **提示词：** 一个乘积的输入行舍入到 MXFP8（E4M3 码、每 32 值一个 2 的幂规模）并在
+  块规模 FP8 张量核上以 FP32 累加相乘。SwiGLU 融合进 gate 与 up 乘积、写成
+  fp16 并舍入到 MXFP8 给 down 投影。
+- **质量套件：** Meta 的 BF16 检查点作一个 8 位包、对着[上面的套件](#质量套件)（417 条对话、
+  322,164 条助手行、`--kv int8`、`--spec 0`、解码）：平均 KLD 0.0084 +- 0.0002、top-1 97.19 +- 0.07%、PPL 比率
+  1.0072 +- 0.0002。同样的行上 NVFP4 包：0.0493 +- 0.0012、93.09 +- 0.16%、1.071 +- 0.002。

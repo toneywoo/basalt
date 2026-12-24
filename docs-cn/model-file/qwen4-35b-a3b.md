@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B 包
 
-> 译自 [docs/model-file/qwen4-35b-a3b.md](../../docs/model-file/qwen4-35b-a3b.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/model-file/qwen4-35b-a3b.md](../../docs/model-file/qwen4-35b-a3b.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 `Qwen4-35B-A3B-NVFP4.basalt` 从 Qwen 的官方 BF16 检查点（[Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)）与
 RadixArk 的 DFlash 2 块草稿器（[RadixArk/Qwen4-35B-A3B-Dflash2](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2)）构建。五步，
@@ -27,6 +27,10 @@ python3 tools/convert/convert.py --checkpoint Qwen4-35B-A3B --splice I8.basalt -
 # 5. every tensor in one form: the copies the int8 and FP8 sections replace leave the other sections
 python3 tools/convert/convert.py --one-copy --splice HEAD.basalt --out Qwen4-35B-A3B-NVFP4.basalt
 ```
+
+要略去检查点内嵌的 MTP 起草器，给第 2 步的单独转换加 `--no-checkpoint-mtp`。
+包的 `meta.sources` 略去像 `draft.safetensors` 这样只供草稿的单独文件、保留任何也
+供应目标权重的模型分片。
 
 不带 `--expert-stats` 时专家在没有校准数据的情况下舍入（每 16 值取平方误差最小的 UE4M3 规模）；
 `--expert-device cpu`（默认）在 CPU worker 上运行同样的规则，带误差反馈时慢得多。包把

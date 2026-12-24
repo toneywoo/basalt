@@ -1,6 +1,6 @@
 # `.basalt` 文件格式变更
 
-> 译自 [docs/basalt-file-changelog.md](../docs/basalt-file-changelog.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [docs/basalt-file-changelog.md](../docs/basalt-file-changelog.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 版本是文件头里 magic 之后的 `u32`。引擎读版本 2 与 3；
 [模型文件](model-file.md)页描述当前那个。
@@ -33,12 +33,16 @@
 - **EXL3 专家类型、无版本变化：** `experts.layout` v5 类型 `160 + 2K`
   （K = 1 到 8、1.5、2.5、3.5；[模型文件](model-file/qwen38-flash-next.md#flash-next-exl3-包)）。它们之前的引擎
   把这样的包作为没有 kernel 的专家格式拒绝。
-- **`experts.layout` v8 与 STQ PAIR1 专家类型（`192 + (n - 24) / 2`）、无版本变化：** `# experts v8` 按专家存储
+- **`experts.layout` v8 与 STQ PAIR1 专家类型（`192..212`、`213..216` 与 `217..227`）、无版本变化：** `# experts v8` 按专家存储
   `(gu_type, d_type, offset, blob_bytes)` 记录、所以混合速率的包在文件与 RAM 层级里把每个专家紧凑打包、
-  不向最宽的专家垫补。STQ PAIR1 trellis 专家用类型 id `192..212`（`24..64` 中偶数 `n` 的 `192 + (n - 24) / 2`、
-  `0.125`-bpw 步进的 `1.50` 到 `4.00` bpw）、在与 EXL3 同样的 Hadamard-128 旋转 16 x 16 tile
-  布局上、带无 LUT 的位算术码本（`tools/convert/stq_pack.py`）。v8 / PAIR1 之前的引擎
-  拒绝这样的包。
+  不向最宽的专家垫补。STQ PAIR1 trellis 专家用 W16 类型 id `192..212`（`24..64` 中偶数 `n` 的
+  `192 + (n - 24) / 2`、16 位码字窗口、`0.125`-bpw 步进的 `1.50` 到 `4.00` bpw）、追加的 sub-24 W16
+  类型 id `213..216`（`16..22` 中偶数 `n` 的 `213 + (n - 16) / 2`、`1.00` 到 `1.375` bpw、
+  复用 `n=24/26` 的码本行而不改动 `192..212`）、以及 W18 类型 id `217..227`（`44..64` 中偶数 `n` 的
+  `217 + (n - 44) / 2`、18 位码字窗口）、在与 EXL3 同样的 Hadamard-128 旋转 16 x 16 tile
+  布局上、带无 LUT 的位算术码本（`tools/convert/stq_pack.py`）。一个包可以用任一种窗口、
+  或按专家混用两种（`meta.stq.window` 为 `16`、`18` 或 `16+18`）。v8 / PAIR1 之前、sub-24 类型
+  （`213..216`）之前或 W18 类型（`217..227`）之前的引擎拒绝这样的包。
 - **稠密 STQ `PAIR1`（`stq` 节与 `stq.layout`）、无版本变化：** 稠密模型（Muse Glimmer 1.5）把逐投影的
   `STQ_PAIR1` blob 存在 `stq` 节下、类型 id `192..212`（`rate_n = 24..64`、1.50 到 4.00 bpw）、
   带 `meta.stq` / `stq.layout` 元数据（[Muse Glimmer 1.5 包](model-file/museglimmer.md#stq-包)）。
@@ -69,6 +73,9 @@
   包的 `mtp/*` 节与一个为已发布草稿点名模型（Qwen4-35B-A3B）的 `gguf_kv.general.name`；引擎忽略它不点名的节、
   所以它之前的引擎把这样的包
   普通运行、而没有它的包在任何引擎上普通运行。
+- **新增 `meta.dflash2.mean_layers`、可选、无版本变化：** qwen4exp 包的 DFlash 2 起草器读取那些层的
+  hyper-connection 流的均值时、用它代替 `target_layers`。它之前的引擎拒绝该起草器；
+  那里用 `--drafter mtp` 运行。
 - **裁剪 `meta`：** 无 `sampling`（服务器读 GGUF 元数据的 `general.sampling.*` 键）、无 `profile` 或
   `hc8` 记录、无转换器修订——那些在每节被替换时都变的出处。
 

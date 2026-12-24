@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B 精度
 
-> 译自 [docs/precision/qwen4-35b-a3b.md](../../docs/precision/qwen4-35b-a3b.md)｜基线 commit `c9873e392`（2026-12-22 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/qwen4-35b-a3b.md](../../docs/precision/qwen4-35b-a3b.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Qwen4-35B-A3B 的 `qwen4exp` 包对 BF16 模型花什么代价。每个阶段在哪里舍入是 Flash-Next 的
 （[计算细节](qwen38-flash-next.md#每个阶段在哪里舍入)）、按本模型的宽度；方法是
@@ -29,7 +29,7 @@ Qwen4-35B-A3B 的 `qwen4exp` 包对 BF16 模型花什么代价。每个阶段在
 | --- | --- |
 | 被路由专家 | NVFP4（E2M1 码、每 16 值一个 UE4M3 规模、每矩阵一个 FP32 规模）：从 BF16、对着每个专家输入的统计量舍入（`--expert-stats`：加权规模与 GPTQ 误差反馈，发布的包）、否则每 16 值取最小平方误差的规模；或 NVFP4 检查点的检查点自己的码与规模 |
 | 被路由专家、MXFP8 包（`--experts-mxfp8`） | MXFP8（E4M3 码、每 32 值一个 UE8M0 规模）、从 BF16 舍入一次、规模把每块的最大幅度带进 448：每矩阵对 BF16 的相对 RMS 2.66%（Q8_0 0.56%、发布的 NVFP4 9.2%）；最小平方误差的规模搜索给同样的码。解码以 bf16 激活读它们、提示词路径以 MXFP8 激活 |
-| 被路由专家（STQ PAIR1、布局 v8） | 16x16 Hadamard-128 旋转的 PAIR1 trellis tile（类型 192..212、1.50 到 4.00 bpw）：GPU 上 fp32 激活带 fp16x2 码本解码与 fp32 累加（`exl3_expert_grouped_v8_dev`）、CPU 上 Hadamard-128 旋转的整数激活、提示词上 fp16 反量化与 fp16 GEMM |
+| 被路由专家（STQ PAIR1、布局 v8） | 16x16 Hadamard-128 旋转的 PAIR1 trellis tile（类型 192..212 与 213..216、1.00 到 4.00 bpw）：GPU 上 fp32 激活带 fp16x2 码本解码与 fp32 累加（`exl3_expert_grouped_v8_dev`）、CPU 上 Hadamard-128 旋转的整数激活、提示词上 fp16 反量化与 fp16 GEMM |
 | 被路由专家（GGUF 包） | GGUF 块按存储保留（如 `IQ4_XS` / `Q4_K` / `Q5_K` / `Q6_K` / `Q8_0`）：GPU 上 `q8_1` 激活带分组与设备计划的解码尾部 kernel（尾部在 `2048 x 512` 处覆盖 `Q4_K` down）、提示词上融合 int8 v2 kernel（`IQ2`..`IQ4_XS`、`Q4_K`、`Q8_0` 的 gate/up 与 `Q2_0`、`IQ4_NL`、`Q4_K`、`Q8_0` 的 down）或 MMQ、CPU 层级上 `ggml` 点积 |
 | 稠密投影（注意力、GDN、QSA、共享专家）、索引器 q 与 k | int8 行、每行一个 FP32 规模（amax / 127）、各层注意力、GDN 与共享专家投影的唯一副本（`--dense-i8 only`）；不带它构建的包持有 Q6_K 或 Q8_0。提示词路径在 int8 张量核上运行 Q8_0、它的 16 位激活每 32 值舍入（amax / 127）、Q6_K 作 FP16 乘积 |
 | 路由器、GDN alpha/beta、索引器、PLE key/value | BF16 按存储 |
@@ -103,6 +103,29 @@ n-gram 表的格式上不同；它们的稠密投影是 Q6_K 或 Q8_0，而发�
 | tools | 5,211 | 0.0525 ± 0.0039 | 96.60 ± 0.27% | 1.0235 |
 | long | 4,011 | 0.0590 ± 0.0027 | 94.54 ± 0.19% | 1.0404 |
 | all | 205,459 | 0.0721 ± 0.0037 | 93.71 ± 0.25% | 1.0473 |
+
+### 消息内的检查点（`--prompt-cache-every`）
+
+套件的打分请求不取检查点，所以每条对话先把它的打分提示词当作一次普通的贪心请求发出
+（一个新 token）：那次读取取得服务请求所取的停留点、留下它的检查点，打分请求从
+它们恢复。在"编辑"运行里，预热提示词末尾前第 300 个 token 被替换，所以打分请求从编辑
+之前的停留点（第 6,144 到 28,672 个 token 之间）恢复并读其余部分。全部 417 条对话、205,459 条助手行、自转换的
+NVFP4 包（SHA-256 `09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0`）、`--max-context 32768`、600 W 的 RTX 5090：
+
+| 运行 | KLD 均值 | Top-1 | PPL 比率 |
+| --- | ---: | ---: | ---: |
+| 套件的请求、main | 0.0711 ± 0.0038 | 93.66 ± 0.25% | 1.0467 |
+| 预热、`--prompt-cache-every 0` | 0.0712 ± 0.0038 | 93.69 ± 0.25% | 1.0467 |
+| 预热、`--prompt-cache-every 2048` | 0.0711 ± 0.0038 | 93.69 ± 0.25% | 1.0469 |
+| 预热并编辑、`--prompt-cache-every 2048` | 0.0711 ± 0.0038 | 93.69 ± 0.25% | 1.0469 |
+| 预热、`--prompt-cache-every 512` | 0.0711 ± 0.0038 | 93.69 ± 0.25% | 1.0468 |
+
+对着 0 处的预热运行配对，KLD 在 2048 处移动 -0.00001 ± 0.00005、在 512 处移动 -0.00002 ± 0.00003。编辑运行的行
+与未编辑运行的行逐位相同：在停留点恢复的读取给出带同样停留点的全新读取所给出的东西。只有 long
+种类的七条对话在两种间隔下取停留点（它们都不在根的半间隔内、也不在读取末尾的半间隔内）。在
+它们的 4,011 行上，KLD 对套件的请求是 0.0609 ± 0.0025、0 处预热是 0.0587 ± 0.0027、2048 处是 0.0581 ± 0.0029、
+512 处是 0.0574 ± 0.0026；逐行看，2048 在 96.96% 的行上保留 0 处预热运行的 top-1 id、512 在 97.43% 上。把
+提示词当作服务请求而不是打分请求读取也移动行（全部行上 97.60% 相同 top-1），同样没有可测的代价。
 
 ### 8 位的包在同一把尺上
 
@@ -241,7 +264,7 @@ RTX 5080 16 GB（功率限制 396 W）上 6.08 bpw 的 [EXL3 包](../model-file/
 对 `ref_qwen4_35b_assistant.safetensors` 复现任何一行用：
 
 ```sh
-basalt-bench --model Qwen4-35B-A3B-STQ-4.000bpw-24GB.basalt --kv fp16 --ple-io ram --quality --quality-ref ref_qwen4_35b_assistant.safetensors --quality-max-context 36864 --quality-role assistant --quality-boot 2000
+basalt-bench --model Qwen4-35B-A3B-STQ-4.000bpw-24GB.basalt --kv fp16 --ple-io ram --quality ref_qwen4_35b_assistant.safetensors --quality-max-context 36864 --quality-role assistant --quality-boot 2000
 ```
 
 ### 原生 GGUF `UD-IQ4_XS`（融合 int8 v2 prefill 与 `Q4_K` 解码尾部）

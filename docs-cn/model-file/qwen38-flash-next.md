@@ -1,6 +1,6 @@
 # Flash-Next 包
 
-> 译自 [docs/model-file/qwen38-flash-next.md](../../docs/model-file/qwen38-flash-next.md)｜基线 commit `be8125f3b`｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/model-file/qwen38-flash-next.md](../../docs/model-file/qwen38-flash-next.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 ## Flash-Next NVFP4 包
 
@@ -77,3 +77,10 @@ python3 tools/convert/convert.py --sections-from Qwen3.8-FN-NVFP4-DQ8.basalt --e
 `DIR` 里有 `ngram_embedding.safetensors` 时，`per_layer_token_embd.weight` 的类型是 `180 + K`（K = 1 到 8）：160
 值的行、每行 `2 + 20K` 字节（一个 fp16 规模与 160 个 K 位的步长），且 `per_layer_token_embd.head_bias`（F16、160 x 16）
 持有各 head 的偏置。`--ngram-from-base` 改为保留基础包的表；`meta.exl3.n_gram_table` 说明是哪一个。
+
+## 带规模的 FP8 嵌入表
+
+读取器接受存为 F8_E4M3（类型 44）、每值一个字节的 `per_layer_token_embd.weight`。
+把 `meta.gguf_kv` 里的 `basalt.ple.scale` 设为该表的正、有限的 FP32 规模。主机把
+每个解码值乘以该规模，直接读取与内存中查找都如此。读取器拒绝
+缺失或无效的规模。这个设置独立于专家投影与它们的规模。

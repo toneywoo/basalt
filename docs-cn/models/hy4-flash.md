@@ -1,6 +1,6 @@
 # Hy4-flash
 
-> 译自 [docs/models/hy4-flash.md](../../docs/models/hy4-flash.md)｜基线 commit `8d0e110fe`（2026-12-17 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/hy4-flash.md](../../docs/models/hy4-flash.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 腾讯的 Hy4-flash（`tencent/Hy4-flash`）。运行命令与任何模型相同：`basalt serve PACK`。它与其他模型支持的对比：[模型](index.md)。舍入与质量：[精度](../precision/hy4-flash.md)。
 
@@ -91,7 +91,7 @@ basalt hy4flash: drafter: 5 layers reading target layers 25..41, 0.66 GiB on the
 - **模板：** 包自带的 Jinja 模板。其特殊 token 带后缀（腾讯发布版为 `:opensource`，AngelSlim 的为另一个），服务器从模板读取，故停止 token、思考标签、工具标签与图像 token 跟随包。消息内的 token 文本保持为文本。
 - **思考：** `reasoning_effort` `none` 渲染 `no_think`（空的 `<think></think>`）；`low`、`medium` 与 `high` 渲染 `high`；`max` 渲染 `max`；数字被拒绝。`chat_template_kwargs.preserve_reasoning` 即模板的 `preserved_thinking`。思考预算以 `</think>` 关闭思考。
 - **工具：** 模型写
-  `<tool_calls><tool_call>NAME<arg_key>K</arg_key><arg_value>V</arg_value>...</tool_call></tool_calls>`。每个值按请求 schema 中该参数的类型读取（允许字符串处为文本，其余为 JSON）；支持每轮多个调用。
+  `<tool_calls><tool_call>NAME<arg_key>K</arg_key><arg_value>V</arg_value>...</tool_call></tool_calls>`。每个值按请求 schema 中该参数的类型读取（允许字符串处为文本，其余为 JSON）；支持每轮多个调用。请求不提供工具时，调用作为文本留在思考或回答里。
 - **采样：** 包默认 temperature 0.9、top_p 1.0、无 top_k；请求的字段优先。
 
 ## 有损参数

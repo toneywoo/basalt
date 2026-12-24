@@ -1,6 +1,6 @@
 # DeepSeek-V4.1-Flash 精度
 
-> 译自 [docs/precision/deepseek41.md](../../docs/precision/deepseek41.md)｜基线 commit `c9873e392`（2026-12-22 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/deepseek41.md](../../docs/precision/deepseek41.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 DeepSeek 在哪里舍入以及它的输出如何比较。指南：[DeepSeek](../models/deepseek41.md)。
 方法：[质量套件](quality-suite.md)（首选）。本页上的 KLD、PPL 与 top-1 数字是用 [wikitext KLD](quality.md#wikitext-kld) 测的。
@@ -21,7 +21,7 @@ DeepSeek 在哪里舍入以及它的输出如何比较。指南：[DeepSeek](../
 |---|---|---|
 | 被路由专家（UD-IQ1_M） | IQ1_S、IQ2_XXS 或 IQ2_XS 的 gate/up；IQ1_S、IQ2_XXS、IQ2_S 或 IQ2_XS 的 down | q8_1 激活（GPU）、Q8_K（CPU）；fp32 规模 |
 | 被路由专家（UD-Q2_K_XL） | IQ2_XXS、IQ2_XS、IQ2_S 或 IQ3_XXS 的 gate/up；IQ2_XXS、IQ3_XXS、IQ3_S 或 MXFP4 的 down | q8_1 激活（GPU）、Q8_K（CPU；MXFP4：Q8_0）；fp32 规模 |
-| 被路由专家（STQ PAIR1、布局 v8） | 16x16 Hadamard-128 旋转的 PAIR1 trellis tile（类型 192..212、1.50 到 4.00 bpw） | fp32 激活、fp16x2 码本解码与 fp32 累加（GPU）、带符号 15 位（`q15`）Hadamard-128 旋转激活、纯整数对解码（在标量、AVX2、AVX2-VNNI 与 AVX-512 间逐位精确）、fp16 反量化与 fp16 GEMM（提示词）；fp32 中钳制的 SwiGLU |
+| 被路由专家（STQ PAIR1、布局 v8） | 16x16 Hadamard-128 旋转的 PAIR1 trellis tile：W16 类型 192..212（n24..64）与 213..216（sub-24 n16..22）、带 16 位码字窗口；W18 类型 217..227（n44..64）、带 18 位窗口；1.00 到 4.00 bpw；一个包可以按专家混合两种窗口 | fp32 激活、fp16x2 码本解码与 fp32 累加（GPU）、带符号 15 位（`q15`）Hadamard-128 旋转激活、纯整数对解码（在标量、AVX2、AVX2-VNNI 与 AVX-512 间逐位精确）、fp16 反量化与 fp16 GEMM（提示词）；fp32 中钳制的 SwiGLU |
 | 注意力与共享专家投影 | Q6_K、Q5_K 或 Q8_0 | q8_1（解码）；fp16 块规模 int8 mma（提示词） |
 | Engram 表 | IQ4_NL、Q5_K、Q6_K、MXFP4 或 MXFP8、每行 256 值 | 在主机上反量化为 fp32 |
 | 压缩器与索引器投影 | BF16 | fp32 激活与累加 |
@@ -55,7 +55,7 @@ logits 逐位等于一个把这些舍入值留在 fp16 缓存里的构建（贪�
 - **可重复。** 放置只在 token 边界移动并跟随路由。固定内存预算上的固定提示词精确重复。
   不同的 RAM 层级尺寸可以改变文本。
 - **钳制的 SwiGLU**（被路由与共享）：gate 封顶、up 钳制到 ±limit、fp32 中的 `silu(gate) * up`。
-- **STQ `v8` GPU 模式：** 在单 GPU、双 GPU `--gpu-mode split` 与多 GPU `--gpu-mode peer`（含 `-DPEER_ADA=ON`）上支持。对等解码跑与主卡相同的 `exl3_expert_grouped_v8` 浮点激活 kernel（每专家逐位一致）；对等 prefill 跑相同的融合 kernel（`<= 24` 行）与 FP16 反量化 + GEMM kernel（`> 24` 行），处理对等驻留与速率均衡的 RAM 专家，与单卡 prefill 的差异在 FP16 GEMM 舍入之内。
+- **STQ `v8` GPU 模式：** 在单 GPU、双 GPU `--gpu-mode split` 与多 GPU `--gpu-mode peer`（含 `-DPEER_ADA=ON`）上支持。对等解码跑与主卡相同的 `exl3_expert_grouped_v8` 浮点激活 kernel（每专家逐位一致）；对等 prefill 跑相同的融合 kernel（`<= 24` 行）与 FP16 反量化 + GEMM kernel（`> 24` 行），处理对等驻留与速率均衡的 RAM 专家，与单卡 prefill 的差异在 FP16 GEMM 舍入之内。W16 类型 id `192..212` 与 `213..216` 解码 16 位 PAIR1 窗口，W18 类型 id `217..227` 解码 18 位窗口（速率 44..64）；混合 `16+18` 包按专家选择窗口，两种窗口的解码都对 CPU 参考逐位精确。
 
 ## 提示词路径
 
@@ -107,6 +107,20 @@ token 后分道。固定放置上的固定提示词精确重复。
 选择与 1 到 6 个代码选择不同。
 
 一个晋升落在哪里决定 CPU 之后计算哪些专家，所以它也移动舍入。只在它替换的第二卡内容比主卡最旧的长 1,280 次查找以上（而非任何长度以上）时才送一个去第二卡，对着 BF16 在噪声内打分（100 块、家 主卡 35、第二卡 45、RAM 304）：any-longer 规则 KLD 0.27971、带余量 0.27944，按块配对 -0.00027（95% CI -0.00199 到 +0.00144）、top-1 83.89% 与 83.77%（-0.12 点、-0.32 到 +0.07）。
+
+`--gpu-mode peer` 中按带宽比例的 rank 条带化、负载感知的对等晋升与后台主卡到对等卡的再均衡
+使解码执行在两卡间逐位一致（冻结层级下 1-token 仅解码提示词匹配 900/900 个贪心 token），
+但在主卡与第二卡之间移动专家会改变哪些专家加入对等侧提示词归约（`PeerShare`）、
+哪些副本在提示词缓存出借后幸存、以及自适应模式下哪些未命中被晋升。对着 `dsv41-bf16-base.kld`
+（SHA-256 `f3b1a7e2d6d9ab47b98f7c18de8558a2455f907aae2f26dd53144f484aa63608`、100 个 WikiText-2 块、`T = 3` 下 25,500 行、
+256-token 对等 prefill 与 `--kv fp8`），在 `DeepSeek-V4.1-Flash-1214` 上（两卡各 300 W、每层对等家 133、RAM 家 251），
+冻结零出借条带化（`--expert-cache 4000 --diag-tier-frozen`、主卡副本 100、0 出借、0 晋升）与默认
+自适应放置（主卡副本 116、出借与晋升活跃）都留在噪声内：
+
+| 模式 | 放置 | PPL | PPL 比（B/A） | KLD 均值 | 配对 KLD（B - A、95% CI） | Top-1 | 配对 Top-1（95% CI） |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 冻结、零出借（`--expert-cache 4000`） | 带状 -> 条带化（`42.9%/34.2% -> 34.6%/42.6%`、CPU `22.8%`） | 2.8059 -> 2.8021 | 0.99867（0.99553 到 1.00182） | 0.22673 -> 0.22663 | -0.00010（-0.00166 到 +0.00146） | 85.68% -> 85.75% | +0.06 百分点（-0.12 到 +0.25） |
+| 默认自适应 | 带状 -> 条带化（`55.7%/42.3% -> 36.9%/61.2%`、CPU `1.7% -> 1.6%`） | 2.8072 -> 2.8093 | 1.00074（0.99779 到 1.00371） | 0.22848 -> 0.22687 | -0.00160（-0.00306 到 -0.00015） | 85.62% -> 85.68% | +0.06 百分点（-0.13 到 +0.26） |
 
 ## 对 llama.cpp
 
@@ -228,6 +242,6 @@ CPU 与总线选择：运行的 `TIER final` 行。质量：对 BF16 基的 100 
 复现（基是 [basalt-kld-bases](https://huggingface.co/datasets/jesdga/basalt-kld-bases)）：
 
 ```sh
-basalt-bench --model DeepSeek-V4.1-Flash-1017-UD-IQ1_M.basalt --gpu 0,1 --kld 100 --kld-base dsv41-bf16-base.kld -- --route-prior 0.1
-basalt-bench --model DeepSeek-V4.1-Flash-1017-UD-IQ1_M.basalt --gpu 0,1 -t conv,struct,prose --seed 1 -- --route-prior 0.1
+basalt-bench --model DeepSeek-V4.1-Flash-1017-UD-IQ1_M.basalt --gpu 0,1 --gpu-mode peer --kld 100 --kld-base dsv41-bf16-base.kld -- --route-prior 0.1
+basalt-bench --model DeepSeek-V4.1-Flash-1017-UD-IQ1_M.basalt --gpu 0,1 --gpu-mode peer -t conv,struct,prose --seed 1 -- --route-prior 0.1
 ```

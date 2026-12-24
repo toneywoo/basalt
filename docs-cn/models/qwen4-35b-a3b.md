@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B
 
-> 译自 [docs/models/qwen4-35b-a3b.md](../../docs/models/qwen4-35b-a3b.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/qwen4-35b-a3b.md](../../docs/models/qwen4-35b-a3b.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Qwen 的首个 Qwen4 发布，Qwen4-Exp 架构（`qwen4exp`，[Flash-Next](qwen38-flash-next.md) 所用的那个）按其自身宽度。在一块 Blackwell GPU 上运行，命令与任何模型相同：`basalt serve PACK`。它与其他模型支持的对比：[模型](index.md)。舍入与质量：[精度](../precision/qwen4-35b-a3b.md)。
 
@@ -32,7 +32,7 @@ STQ-Trellis（`PAIR1`、`experts.layout` v8）包直接从 BF16 应用 Hadamard 
 
 KV 缓存之前，非专家的显存开销固定：带 DFlash 2 约 4.5 GiB、`--drafter mtp` 约 4.0 GiB；放不进卡的专家留在主机 RAM。`--ple-io direct`（默认）时 `10.73 GiB` 的 n-gram 表留在 NVMe 上（额外 RAM/显存 `0 GiB`）；`--ple-io ram` 把它锁进主机 RAM。
 
-EXL3/STQ 包只在单 GPU 上运行（`--gpu-mode peer` 与 `split` 在启动时被拒绝；fp16 评分的质量数字与 int8 服务示例见[精度](../precision/qwen4-35b-a3b.md#stq-包)）：
+EXL3/STQ 包在单 GPU 上或配 `--gpu-mode peer` 运行：副卡持有专家、并在每个解码窗口计算它们的行（设备规划尾部的均匀码率层经副卡的持久内核；混合码率层与宽于该尾部表的窗口把它们的那份经主机规划的路径运行、然后 CPU 池）；提示词期间副卡的专家在主卡上从它们的 blob 计算（尚无副卡提示词份额）。`split` 在启动时被拒绝（fp16 评分的质量数字与 int8 服务示例见[精度](../precision/qwen4-35b-a3b.md#stq-包)）。单 GPU 上：
 
 ```sh
 bin/basalt serve Qwen4-35B-A3B-STQ-4.000bpw-24GB.basalt --kv int8 --max-context 262144 --ple-io direct --vision dynamic
@@ -49,6 +49,8 @@ bin/basalt serve Qwen4-35B-A3B-STQ-2.000bpw-6GB-8GB.basalt --kv int8 --max-conte
 ## 聊天
 
 包指名其聊天协议（`tokenizer.chat_protocol = qwen4`），服务器用 Qwen 自家的编码器（`encoding_qwen4.py`，在 `serve/models/qwen4_encoding.py`）而非兼容性 Jinja 模板渲染对话：工具 schema、其自身角色中的工具结果，以及 system 轮中的推理档位（`xhigh`、`high`、`low`、`off`）。
+serve 前端已经接受客户端的档位拼写 `none` 与 `disabled`（off）、`medium`（high），以及 `max`、`maximum` 与 `extreme`（xhigh），并让 `enable_thinking: false` 胜过档位；Qwen4 把它们映射到编码器的 `off`、`low`、`high` 与 `xhigh` 档（`minimal` 即思考关，模型没有这样的档）。
+编码器可以把 [Qwen Sharp](https://huggingface.co/peculiar-ragdoll/Qwen-Sharp-Chat-Templates) 简短块追加到最后一条居前的客户端系统消息上（修剪后的内容、两个换行、该块），或在没有居前的系统消息时作为 effort/工具轮之后它自己的系统轮：`chat_template_kwargs.terse: true` 表示要它，默认关；服务器的 `--terse`（配置 `"terse": true`）使未设 `terse` 开关的请求默认为它。Sharp 卡片报告带该块时回答约短 37%、思考约短 21%，并列出开启它时 MMLU-Pro 86.3 -> 81.7。
 服务器若无法从包的元数据识别 Qwen4 协议且包无聊天模板，会报告其使用随包的兼容模板。协议也可从包的 pre-tokenizer 推断。
 开思考时，该模板默认 `xhigh` 推理档位；Qwen4 编码器默认 `high`。
 提示词按段分词，如同模型的分词器读编码器的输出：消息文本是数据（其中的控制标签保持为文本），且没有 token 横跨两段。回复按 token id 读取，如同模型自己的解析器：只有控制 token `</think>`、`<tool_call>` 与 `</tool_call>` 结束思考或开启与关闭调用，故写成普通文本的相同字符（关于工具调用的散文）保持为文本。请求不提供工具时（包括 `tool_choice: "none"`），即使是用控制 token 写的调用也作为文本留在思考或回答里。启用工具时，写在思考内部的调用在思考于它之上结束时运行；如果思考在调用之后继续，该调用作为文本留在思考里。生成在 `<|im_end|>` 与 `<|endoftext|>` 上都会停止。采样默认值是检查点的 `generation_config.json`（temperature 1.0、top-p 0.95、top-k 20）；请求字段优先。
@@ -57,7 +59,12 @@ bin/basalt serve Qwen4-35B-A3B-STQ-2.000bpw-6GB-8GB.basalt --kv int8 --max-conte
 
 ## 图像与视频
 
-图像需要 `--vision dynamic`（`basalt serve` 启动时视觉为关）：编码器按其读取图像的大小借专家缓存的槽，故图像之间不持显存。若可用的专家缓存槽太少，编码器可先回收富余的 KV 兜底，同时保住驻留 token 与活动解码窗口；编码仍需足够的富余内存来装下。同样模式在层拆分上可用：编码器从主卡缓存取其槽、在窗口读取前归还，图片的行跨两卡。图像至多 16,384 个合并 token（处理器的 `longest_edge`，16,777,216 像素），至少 64。
+图像需要 `--vision dynamic`（`basalt serve` 启动时视觉为关）。每张图占 64 至 16,384 个合并 token
+（处理器的 `longest_edge` 为 16,777,216 像素）。编码器在请求之间释放其工作区。
+
+- [张量模式](../configuration/gpus.md#张量模式)中两块卡都保留其专家权重。编码器为每张图在第二卡上分配空闲显存。若最大的图像在启动时放不下，更大的图像被缩到放得下的尺寸，一条警告以合并 token 与方形像素给出该上限。调低 `--max-running` 或 `--max-context` 可按全尺寸读取它们。该上限每次启动设定一次、不适用于视频。
+- 其余情况编码器借主卡上的专家缓存槽。它可回收富余的 KV 兜底，同时保住驻留 token 与活动解码窗口。层拆分上它在窗口读取前归还那些槽，图片的行跨两卡。
+
 视频默认全部帧至多 12,288 个合并 token（视频处理器自带的预算），每秒采样 2 帧；`--video-max-tokens` 设定另一预算，至多 262,144。Qwen 的长视频设置（`longest_edge` 469,762,048，约 22.4 万视频 token）即 `--video-max-tokens 229376` 加一个兜住它的上下文。
 
 ## 设置
@@ -83,6 +90,10 @@ bin/basalt serve Qwen4-35B-A3B-NVFP4.basalt --kv int8 --max-context 262144 --ple
 - **单卡：** 32 GB 卡上每个专家都常驻，n-gram 表的行按需从 SSD 读取（`--ple-io ram` 改为把表锁在 RAM，读行更快、占 RAM）。
 - **16 GB 卡：** 放不下的专家留在共享专家层级的 RAM 中，自适应交换放置对话用到的那些。单块 RTX 5060 Ti（`"gpu": "1"`）上草稿、图像、视频、工具与并行槽全部可跑。随包 profile（`data/profiles/qwen4exp-40x256.prof`）就是在那块卡上学的。
 - **上下文：** `--max-context`，默认 8,192，至多 1,048,576。`--kv` 默认 `fp16`；`int8`（推荐）或 `nvfp4`。1,048,576 单元时 `--kv nvfp4` 让每个专家都留在显存（RTX 5090、NVFP4 包）。`--kv-resident N` 把 N 个单元留在显存、其余在钉住的 RAM（[KV 缓存格式](#kv-缓存格式)）。
+  配 `--kv int8` 或未量化的 `--kv fp16` 时，`--kv-disk DIR` 改为从磁盘流式传输剩余的 K/V 块
+  （FP16 块为 8192 B，是 INT8 块的两倍）。显式设定 `--kv-resident N`
+  （见[驻留下限](../configuration/index.md#上下文与-kv-缓存)），并运行单条活动对话、
+  关闭对话驻留。拆分模式不受支持。peer 模式下有多块卡时，使用 `--no-prompt-split`。
 - **槽：** 默认一次一个请求，除非 `--max-running N` 要求至多 64；每槽的单元与循环状态来自 KV 池（[运行](../running.md#并发请求)）。超出槽数的请求排队，池有空间时准入。`--kv-pool N` 或 `full` 从启动结束起兜住池中这么多 KV。
 - **多卡：** 引擎是 Flash-Next 的，故 `gpu-mode peer`（至多 4 卡上的专家与提示词层）与 `split`（至多 8）用同样的参数。副卡还接住弹性 KV 从主卡挤掉的专家：它在主卡缺的专家之外剩余的空间里放主卡最冷专家的副本，于是长上下文的 KV 不会把那些专家移到 CPU（[GPUs](../configuration/gpus.md#peer-模式)）。DFlash 2 草稿器在副卡旁与层拆分时都像单卡一样运行（拆分时它坐在主卡上、经映射的主机内存读被抽取的层）。服务器的 `gpu-mode pool` 每卡跑一个单卡引擎，各需容纳模型与其 KV 缓存的空间，`--max-running` 按卡（[GPUs](../configuration/gpus.md#请求池化)）。
 - **张量模式：** `gpu-mode tensor` 把每一层与每个专家拆分在两块卡之间（[GPUs](../configuration/gpus.md#张量模式)）。
@@ -113,7 +124,9 @@ python3 tools/convert/convert.py --drafter Qwen4-35B-A3B-Dflash2 --into Qwen4-35
 
 ## 速度
 
-解码窗口在有专家溢出与否时都用张量核 tile 上的 16 位激活在卡上跑专家，副卡也在同样的 tile 上跑其专家。CPU 计算的专家、以及专家溢出时副卡或层拆分旁主卡的那份，读 8 位激活（q8_1、每 32 值一个规模），在质量套件 v2 上测得相同（[精度](../precision/qwen4-35b-a3b.md#激活)）。1,024 token 及以上的提示词读取把它们作为 FP4 乘积运行。有专家溢出时，批量输出与单独输出不是逐位相同：一行的专家可能在宽窗口中跑在卡上、单独时跑在 CPU 上（[连续批处理](../architecture/continuous.md)）。
+解码窗口在有专家溢出与否时都用张量核 tile 上的 16 位激活在卡上跑专家，副卡也在同样的 tile 上跑其专家。CPU 计算的专家、以及专家溢出时副卡或层拆分旁主卡的那份，读 8 位激活（q8_1、每 32 值一个规模），在质量套件 v2 上测得相同（[精度](../precision/qwen4-35b-a3b.md#激活)）。1,024 token 及以上的提示词读取把它们作为 FP4 乘积运行。
+
+即便对一个贪心请求，改变哪些专家放得进显存也可能改变文本。CPU 与 GPU 舍入不同，所以移动一个被选中的专家可能改变哪个 token 获胜。对[质量比较](../precision/quality.md)，保持相同的专家 profile 与 `--expert-cache` 大小、并在单卡上使用 `--adapt-swaps 0`。有专家溢出时，宽批量也可能把本会单独跑在 CPU 上的专家跑在卡上（[连续批处理](../architecture/continuous.md)）。
 
 RTX 5090 400 W、`--kv int8`、`--ple-io ram`、`--max-context 262144`、一次一个请求（`bench.sh`，两次运行中的第二次）。解码，tok/s：
 

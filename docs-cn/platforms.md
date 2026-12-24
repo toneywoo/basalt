@@ -1,6 +1,6 @@
 # 平台
 
-> 译自 [docs/platforms.md](../docs/platforms.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [docs/platforms.md](../docs/platforms.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 Linux x64 与 Windows x64（NVIDIA Blackwell，sm_120），以及带集成 Blackwell GPU（sm_121）的 Arm64：DGX Spark 上的 Linux 与 RTX Spark 笔记本上的 Windows on Arm，见 [arm64](arm64.md)。引擎的测试与基准都在 Linux x64 上进行。CI 构建全部四种平台并在每种上跑 CPU 测试。GPU 测试与质量套件需要一张卡。
 
@@ -27,7 +27,7 @@ CMake 3.30 是 `CMakePresets.json` 需要的；手动配置要 3.24。配置在�
 ```sh
 cd basalt-vX.Y.Z-linux-x64                   # 先 tar xzf 解压；Windows 上 unzip
 uv sync
-bin/basalt doctor                            # 驱动、GPU、cuBLAS 与 Python 包，每一个问题一行
+bin/basalt doctor                            # 驱动、GPU、cuBLAS、FFmpeg 与 Python 包，每一个问题一行
 ```
 
 之后按 README 快速开始从模型下载做起：`bin/basalt serve --config basalt_config.json`。`bin/basalt-bench` 会启动旁边的 `basalt` 并读取压缩包里的 `data/bench`。
@@ -64,7 +64,7 @@ docker run -d --name basalt --runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=0 \
 
 ## 视频用的 FFmpeg
 
-视频输入在运行时加载 FFmpeg 的共享库（6、7、8 或 9 版的 libavformat、libavcodec、libavutil 与 libswscale；发布压缩包不含它们）。Linux：发行版的运行时包（Ubuntu 26.04 上是 `libavformat62` 及其同族，24.04 上是 `libavformat60`），由系统加载器找到。Windows：与 `basalt.exe` 同目录或位于某个 `PATH` 目录中的共享版 FFmpeg 构建（8 版是 `avformat-62.dll`，9 版是 `avformat-63.dll`，及其余库，来自 gyan.dev 或 BtbN）；当前目录永远不会被搜索。没有它们时视频关闭，服务器会说明原因。GPU 解码需要带 NVDEC 的 FFmpeg 构建（发行版包以及 gyan.dev 与 BtbN 的构建都有）；没有则帧在 CPU 上解码。
+视频输入在运行时加载 FFmpeg 的共享库（6、7、8 或 9 版的 libavformat、libavcodec、libavutil 与 libswscale；发布压缩包不含它们）。Linux：发行版的运行时包（Ubuntu 26.04 上是 `libavformat62` 及其同族，24.04 上是 `libavformat60`），由系统加载器找到。Windows：与 `basalt.exe` 同目录或位于某个 `PATH` 目录中的共享版 FFmpeg 构建（8 版是 `avformat-62.dll`，9 版是 `avformat-63.dll`，及其余库，来自 gyan.dev 或 BtbN）；当前目录永远不会被搜索。没有它们时视频关闭，服务器会说明原因。它们加载成功时 `basalt doctor` 打印 `video input: <release> from <path>`，加载不成功时打印带原因的警告。GPU 解码需要带 NVDEC 的 FFmpeg 构建（发行版包以及 gyan.dev 与 BtbN 的构建都有）；没有则帧在 CPU 上解码。
 
 ## WSL2
 
@@ -82,8 +82,8 @@ export LD_LIBRARY_PATH="$(dirname "$(ls /usr/lib/wsl/drivers/nv_dispi.inf_amd64_
 
 ## Windows 的限制
 
-- 便携式主机注册保持在可见适配器的 DXGI 非本地限额之内，给驱动留有余量。整专家切片保留自己的设备别名；未注册的尾部锁定在工作集内。Qwen 与 DeepSeek 的常驻 RAM 层级在支持时使用 CUDA host VMM，回退为普通注册。基于分配的钉住（allocation-backed pins）在 SLEEP/WAKE 之间保留在 RAM 中；专家缓存仍可交还其显存。
-- 驱动把每个 GPU 分配与全部页锁定 RAM 计入承诺内存（commit charge，RAM 加页面文件），因此专家在 RAM 中的模型需要的承诺量可能多于其 RAM 用量。无法钉住内存的加载会说明当时有多少承诺空闲；接近零时，更大的页面文件可以让它加载。
+- 便携式主机注册保持在可见适配器的 DXGI 非本地限额之内，给驱动留有余量。整专家切片保留自己的设备别名；未注册的尾部锁定在工作集内。Qwen 与 DeepSeek 的常驻 RAM 层级在支持时使用 CUDA host VMM，回退为普通注册。host VMM 映射及其钉住预算限于模型的卡，而不是因卸载的编码器或起草器而可见的额外卡。映射到单个适配器的 host VMM，Basalt 留出 DXGI 非本地预算的 2%（至少 1 GiB）外加 512 MiB 给延迟的用量更新。本地显存限额仍可能让一些层保持可分页。基于分配的钉住（allocation-backed pins）在 SLEEP/WAKE 之间保留在 RAM 中；专家缓存仍可交还其显存。
+- 驱动把每个 GPU 分配与全部页锁定 RAM 计入承诺内存（commit charge，RAM 加页面文件），因此专家在 RAM 中的模型需要的承诺量可能多于其 RAM 用量。无法钉住内存的加载会说明当时有多少承诺空闲；接近零时，更大的页面文件可以让它加载。RAM 与承诺分开判断：引擎放进 RAM 的东西按两者都容得下定尺寸（专家与主机缓冲在空闲承诺内存之内；那些、预留与操作系统文件缓存的份额在空闲 RAM 之内，因为缓存不占承诺内存）。承诺内存成为计划的界限的时候，启动日志说 `commit charge`。单纯低的承诺内存既不挡加载也不挡请求，因为可能是 GPU 的内存把它填满了。低于 RAM 预留时引擎不在 RAM 里驻留对话、并说 `commit charge low`。只有当剩下不足 64 MiB 且 Windows 拒绝再承诺（系统管理的页面文件先增长）时，它才以 `commit charge used up` 停止。
 - 层拆分的 stage、或 RAM 层级自动定尺寸的带 peer 卡层级，在文件缓存周围回填文件专家，于是缓存在请求之间不会长进 RAM 预留（NTFS 上这些读取一次一个跑，因为包也被映射）。失败的直接读取回退到文件缓存。带 `--resident-budget-gib` 时回填保持缓存且并发：选预算时给文件缓存留空间。
 - 大页需要“锁定内存页”权限（Administrators）。没有它，引擎使用 4 KiB 页并在启动时说明。
 - 没有共享 arena 文件，没有 cgroup 限制。`--ple-io direct` 经文件缓存读取。

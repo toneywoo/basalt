@@ -1,6 +1,6 @@
 # 诊断与测量参数
 
-> 译自 [docs/configuration/diagnostics.md](../../docs/configuration/diagnostics.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/diagnostics.md](../../docs/configuration/diagnostics.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 用于测量、调试与测试引擎的参数。全部默认关闭，且不是配置项。
 二进制：**CLI** = `bin/basalt` 单次运行（`--tokens IDS`）、**serve** = `--serve` 引擎、**bench** = `basalt-bench`。
@@ -54,7 +54,7 @@ PYTHONMALLOC=debug PYTHONTRACEMALLOC=5 python -m serve.server --engine-bin bin/b
 | `--trace-gap-ms MS` | serve | 不小于 MS 毫秒的解码间隙也会自行转储飞行记录器，每分钟至多一次。 |
 | `--decode-timing` | serve | Qwen4：解码窗口、主机阶段、自适应交换字节数与按阶段计的首 token 时间。 |
 | `--draft-log FILE` | serve | 每个验证窗口一行（宽度、接受数、时间），另加提示词查找每次跳过起草器启动时的一行 `K`（匹配数、提案数、窗口）。 |
-| `--reproducible` | serve | 其余跟随实测时间的决策改用固定成本：草稿策略按尺寸的先验形状给窗口定价，批量轮次走其固定规则，自适应层级每步按固定轮次计（等它的拷贝），提示词拆分保住其第一刀，专家拆分按驱动报告的链路速率（生成代与宽度，不实测）与池的先验成本做规划。随后从同一起点逐个重放的贪心请求会重复其文本与专家放置；并发请求只在同一窗口被准入时才重复。弹性 KV 在启动检查点预留后的空闲显存基础上规划其专家缓存切割（按 32 MiB 取整）。若该查询失败，用实时空间；否则只有比规划低 256 MiB 以上的实时空间才会覆盖它。两种回退都会警告。它改变的是专家由哪条路径计算（GPU 或 CPU），不改变任一侧的算术。`qwen4exp` 包（Flash-Next、Qwen4-MoE）具备以上全部；其他模型具备草稿策略与批量轮次。用于基准测试。配置：`engine` 下 `"reproducible": true`。 |
+| `--reproducible` | serve | 其余跟随实测时间的决策改用固定成本：草稿策略按尺寸的先验形状给窗口定价，批量轮次走其固定规则，自适应层级每步按固定轮次计（等它的拷贝），提示词拆分保住其第一刀，专家拆分按驱动报告的链路速率（生成代与宽度，不实测）与池的先验成本做规划。随后从同一起点逐个重放的贪心请求会重复其文本与专家放置；并发请求只在同一窗口被准入时才重复。弹性 KV 在启动检查点预留后的空闲显存基础上规划其专家缓存切割（按 32 MiB 取整）。若该查询失败，用实时空间；否则只有比规划低 256 MiB 以上的实时空间才会覆盖它。两种回退都会警告。它改变的是专家由哪条路径计算（GPU 或 CPU），不改变任一侧的算术。`qwen4exp` 包（Flash-Next、Qwen4-MoE）具备以上全部；其他模型具备草稿策略，以及模型实测其批量轮次处（DeepSeek V4.1、Mistral 5）的批量轮次。用于基准测试；与 `--diag-tier-frozen` 相对：[placement](placement.md)。配置：`engine` 下 `"reproducible": true`。 |
 
 带部分驻留的[自适应专家层级](adaptive.md)重放 `--reproducible` 时，检查启动日志里的专家缓存槽数。
 用 [`--expert-cache auto`](index.md#专家缓存与内存) 时，可用显存可能在两次启动之间改变那个数目。
@@ -68,6 +68,12 @@ PYTHONMALLOC=debug PYTHONTRACEMALLOC=5 python -m serve.server --engine-bin bin/b
 
 每个请求通道还在它的 `prompt` 行之前打印 `basalt serve: to the first token`：从引擎接手请求到它
 写下第一个 token 的时间，来自请求自己的循环或它移入的批量槽。各阶段加总即总数：`wait`（上一个请求留下的一次保存）、`match`（前缀匹配）、`ram`（RAM 守护）、`disk`（一个已存储对话的读取）、`park`（为腾空间停放的当前与空闲对话）、`restore`（一个槽的、驻留的或带检查点的对话被挂载）、`kv`（提示词的 KV 空间）、`read`（提示词分块与图片，含在一个分块旁边运行的槽窗口）、`slots`（分块之间的槽窗口）、`windows`（提示词尾部按解码窗口读取，括号里是它们的数量）、`commit`、`checkpoint`、`prompt end`（提示词缓冲被交还）与 `other`；随后是 `decode setup` 与 `first window`。等待空间或让位的请求开启一个新通道；服务器的队列不计入。
+
+带 `--decode-timing` 时，提示词续写检查报告它所检查的候选中最长的 token id 前缀与合格的历史长度。精确匹配使用相同的 id。同字节的匹配可以保留同一段渲染文本的不同 token 切割。没有字节的标记必须按 id 匹配。改变的回复、图像边界或不足的上下文可以排除一次续写。提示词读取行给出实际的复用，它仍可以包含一个更短的共享前缀。该检查只记录计数。
+
+对于没有工具调用的最后一轮，继续发送同样的 `tools` 列表并把 `tool_choice` 设为 `"none"`。Basalt 把工具声明留在提示词里、并在历史末尾加一条简短指令。回复解析器把工具标记当作文本。改为省略列表则可能改变提示词的开头、留下很少可复用的东西。
+
+对 chat completions，把同样的 `messages` 与 `tools` 两次发给 `POST /apply-template`，一次带 `"tool_choice": "auto"`、一次带 `"tool_choice": "none"`。比较返回的 `prompt` 字符串找出第一处差异。引擎的提示词读取行报告它复用了多少 token。
 
 ## 转储与投机测试
 
@@ -92,7 +98,7 @@ PYTHONMALLOC=debug PYTHONTRACEMALLOC=5 python -m serve.server --engine-bin bin/b
 | `--diag-tree-verify` | CLI | Qwen3.8-27B：把每个普通验证窗口再按链状树窗口跑一遍并比较两者。 |
 | `--diag-teacher` | CLI | DeepSeek 配 `--spec-oracle`：对文件的 token 做 teacher-forcing 并统计选择不同的数量。 |
 | `--diag-tensor-link host\|p2p` | CLI、serve | 配 `gpu-mode tensor`：两块卡的 all-reduce 与 logit 交接使用的链路。`p2p` 写进另一块卡的内存（CUDA 报告没有 peer 访问时失败）；`host` 走页锁定的主机内存、每一对卡都有。用于在一台机器上比较两者。 |
-| `--diag-tier-frozen` | CLI、serve | 专家层级：不做总线取数、不做提升，因此加载后哪些专家在卡上运行不再变化。这是复现或二分定位某次运行的旋钮，不是塞更多或跑更快的手段。所有模型通用。 |
+| `--diag-tier-frozen` | CLI、serve | 专家层级：不对错过的专家做总线取数、不做提升，因此加载后该区级的放置不再被这两条路径移动（启动、SSD 读取、提示词暂存以及某些模型上的 KV 增长是另外的路径）。这是复现或二分定位某次运行的旋钮，不是塞更多或跑更快的手段。DeepSeek、ERNIE-5.5、Gemma 4、GLM-5.3-Flash、Hy4-flash 与 Mistral 5 读取它；Flash-Next 与 Qwen4-35B-A3B 不读取（`--adapt-swaps 0` 停掉它们的交换）。与 `--reproducible` 相对：[placement](placement.md)。 |
 | `--diag-drafter-gpu DEV` | CLI、serve | DeepSeek：草稿器运行的卡。 |
 | `--force-zero-doorbell` | serve | 在放不下全部专家的卡上做调度测试。输出按设计就是错的。 |
 
@@ -104,7 +110,7 @@ PYTHONMALLOC=debug PYTHONTRACEMALLOC=5 python -m serve.server --engine-bin bin/b
 | 参数 | 二进制 | 默认 | 作用 |
 |---|---|---|---|
 | `--ple-delay-us U` | engine | 0 | 故障注入：每次 n-gram 行读取的完成不早于 U 微秒。表的读取设置（`ple-io`、`ple-row-cache`、`ple-inflight`）见[配置](index.md#专家缓存与内存)。 |
-| `--diag-tier-ram N`、`--diag-tier-vram N` | CLI、serve | 关 | 每层在 RAM 层级持有 N 个专家、VRAM 层级至多 N 个，不论放得下多少。用于复现与二分定位放置。 |
+| `--diag-tier-ram N`、`--diag-tier-vram N` | CLI、serve | 关 | 每层在 RAM 层级持有 N 个专家、VRAM 层级至多 N 个，不论放得下多少。用于复现与二分定位放置。读取 `--diag-tier-frozen` 的模型读取此项。 |
 
 ### CPU 专家池测量
 
@@ -147,7 +153,7 @@ PYTHONMALLOC=debug PYTHONTRACEMALLOC=5 python -m serve.server --engine-bin bin/b
 | `--hardware` | | 测量 CPU、RAM 与每块 GPU 的链路，然后退出。 |
 | `--community`、`--submitter NAME`、`--community-dir DIR` | | | 社区预设及其行，行内点名模型（[社区跑分](../community.md)）。 |
 
-`basalt-device`（构建目录，或解包发布版的 `bin/`）：`--list-devices`、`--link-rates`、`--integrated`、`--selftest`。
+`basalt-device`（构建目录，或解包发布版的 `bin/`）：`--max-context N`、`--list-devices`、`--link-rates`、`--integrated`、`--selftest`。
 
 ## 实验键（`--exp`）
 
@@ -171,7 +177,8 @@ PYTHONMALLOC=debug PYTHONTRACEMALLOC=5 python -m serve.server --engine-bin bin/b
 
 ## 控制台颜色
 
-在终端上，[服务器日志](../running.md#控制台日志)高亮加载、提示词读取与生成。绿色标记 `ready`、`loaded` 与 `end=stop`。黄色标记警告与 `end=length`。红色标记错误。重定向的输出保持无色，`TERM=dumb` 下的输出同样。
+在终端上，[服务器日志](../running.md#控制台日志)高亮加载、提示词读取与生成。绿色标记 `ready`、`loaded` 与 `end=stop`。黄色标记警告与 `end=length`。红色标记错误。重定向的输出保持无色，`TERM=dumb` 或非空 `NO_COLOR` 下的输出同样。
+传入 `--log-colors {auto,on,off}`（CLI 或配置）或设置 `BASALT_LOG_COLORS`（`auto`、`on` 或 `off`）可覆盖默认的 `auto` 模式；`--log-colors` 优先于 `BASALT_LOG_COLORS`。`on` 始终用 ANSI 颜色包裹控制台流，即便输出被重定向、或带 `TERM=dumb`、`NO_COLOR`；`off` 关闭颜色。浏览器的日志缓冲保持无色。
 
 ## 环境变量
 
@@ -179,7 +186,8 @@ PYTHONMALLOC=debug PYTHONTRACEMALLOC=5 python -m serve.server --engine-bin bin/b
 | --- | --- |
 | `CUDA_VISIBLE_DEVICES` | 收窄引擎可见的卡；`gpu` 编号在其列表内计数（[GPUs](gpus.md)）。 |
 | `CUBLAS_WORKSPACE_CONFIG` | 未设置时，自备 cuBLAS 工作区的适配器（当前为 `qwen4exp`）为默认池设 `:16:8`。显式值优先；其他适配器不改动它。 |
-| `NO_COLOR` | 设为任何非空值（如 `1`）即关闭服务器的全部[控制台颜色](#控制台颜色)。 |
+| `NO_COLOR` | 设为任何非空值（如 `1`）即在使用 `auto` 模式时关闭服务器的[控制台颜色](#控制台颜色)。 |
+| `BASALT_LOG_COLORS` | 未传 `--log-colors` 时的[控制台颜色](#控制台颜色)模式：`auto`（默认，未设置或为空时同样）、`on` 或 `off`。选中任何其他非空值时在启动失败。 |
 | `BASALT_I8_RASTER` | int8 提示词 GEMM 按 token 分块的栅格组：`0` 为 token 最快，N 为一组 N 个块。未设置：L2 小于 64 MB 时 token 最快，以上 4 块。 |
 | `BASALT_QSA_UNION_CAP` | Qwen4-35B-A3B 与 Flash-Next 提示词读取：稀疏注意力并集内核的块数上限，1 到其极限。用于扫描；给定上限下输出是确定性的。 |
 | `BASALT_QSA_DUMP` | 路径：把每个提示词分块的稀疏注意力选择追加到此文件，供与另一实现比较。 |

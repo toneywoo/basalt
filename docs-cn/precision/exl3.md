@@ -1,6 +1,6 @@
 # EXL3 包
 
-> 译自 [docs/precision/exl3.md](../../docs/precision/exl3.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/exl3.md](../../docs/precision/exl3.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 用 `convert.py --exl3` 构建的包以 EXL3 形式运行被路由专家。指南：[Flash-Next](../models/qwen38-flash-next.md)、[Qwen4-35B-A3B](../models/qwen4-35b-a3b.md)。
 转换：[Flash-Next EXL3 包](../model-file/qwen38-flash-next.md#flash-next-exl3-包)、
@@ -23,7 +23,11 @@ EXL3 层像其他原生格式一样在主卡上运行设备规划的解码尾部
 每权重的 trellis 位数。gate 与 up 共享一个 K。down 可以用不同的 K。每一对适用于
 层中的每个专家。[文件布局](../model-file/qwen38-flash-next.md#flash-next-exl3-包)
 
-EXL3 专家在 Arm64 上用 NEON 内核运行、在 x86-64 上用 AVX 内核运行。Basalt 在带 peer 或 split 模式的第二块 GPU 时拒绝 EXL3 专家。
+EXL3 专家在 Arm64 上用 NEON 内核运行、在 x86-64 上用 AVX 内核运行。`--gpu-mode peer` 的第二块 GPU
+持有专家并在每个解码窗口计算它们的行：统一速率的层在设备规划尾部上经对等的持久 kernel 运行
+（与分组 kernel 相同的 trellis 乘积、逐位），而混合速率的层与比该尾部表更宽的窗口把它们的份额
+走主机规划的路径（然后 CPU 池）；提示词期间对等的专家在主卡上从它们的 blob 计算（还没有对等提示词份额）。
+`split` 被拒绝。
 
 | 路径 | 权重 | 激活与累加 |
 |---|---|---|

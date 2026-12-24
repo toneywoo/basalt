@@ -1,6 +1,6 @@
 # 连续批处理
 
-> 译自 [docs/architecture/continuous.md](../../docs/architecture/continuous.md)｜基线 commit `c9873e392`（2026-12-22 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/architecture/continuous.md](../../docs/architecture/continuous.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 模型的请求如何在没有固定槽的情况下共享一块卡，给引擎贡献者：请求在 KV 池有空间时被准入，提示词在运行中请求的窗口旁边读取，池短了就抢占最新的请求而不是结束一个。它建立在[批量解码](batching.md)之上：轮次、驱动器与带行标签的窗口都是那些。
 
@@ -21,7 +21,9 @@
 
 - **按位的批量不变性。** 一个请求的 token 单独、批量、带草稿或不带草稿都相同：行类别（下）、规范提示词网格与行不变内核。vLLM 依赖批量形状的内核不给这样的保证。它在每个被路由专家都在一侧计算时成立：全在 GPU 或全在 CPU；专家分裂在显存与 RAM 之间时（一个专家缓存、CPU 池、PCIe 份额）一个 token 的位可能依赖它的专家在哪跑了，那又依赖缓存的历史，所以输出在运行之间与单独和批量之间可以在最后的位上不同（[batching.md](batching.md#无损一致)）。
 - **单流完整上下文。** 池总是持有一条 `--max-context` 的对话；槽只在它旁边做，它们的内存给池否则放不下的请求让路（抢占），从不反过来。
-- **跳过在前。** 当它的[模型与摆放使用分块读取](#模型在钩子后保留什么)、且有一个空闲槽容得下长度至多为其一半的等待请求时，长提示词读取可以在分块边界让路（`BYIELD`）。一次读取可以让路两次。更长的请求等待一个已让路的读取结束。若它的请求在读取继续之前结束（客户端离开了），已读的部分留在槽里作为空闲对话，KV 池与 `--conversation-idle-seconds` 能像对待其他对话一样把它移出。
+- **跳过在前。** 当它的[模型与摆放使用分块读取](#模型在钩子后保留什么)、且有一个空闲槽容得下长度至多为其一半的等待请求时，长提示词读取可以在分块边界让路（`BYIELD`）。一次读取可以让路两次。更长的请求等待一个已让路的读取结束。
+池容不下较短的请求就在它旁边时，读取保留它已读部分的单元、在继续时又把其余的兜上；没有槽在跑那一部分时也能留下显存，如空闲对话一样。
+若它的请求在读取继续之前结束（客户端离开了），已读的部分留在槽里作为空闲对话，KV 池与 `--conversation-idle-seconds` 能像对待其他对话一样把它移出。
 
 交换抢占顶替 vLLM 的重算：token 相同且什么都不再读。
 
@@ -90,7 +92,7 @@ Qwen3.8-Flash-Next 把它的专家留在卡的层级与 RAM 里，窗口漏掉�
 | `measured_rounds()`、`routed_experts()` | `measured_rounds()` 为真且 `routed_experts()` 非零时，`DraftCost` 按测到的窗口时间在一个不分块的批量窗口里给草稿行定价；没有 `routed_experts()` 时，`GroupPolicy` 与 `SpecPolicy` 塑造组与整轮草稿 |
 | `BatchSession` 钩子（`batch_stage`、`batch_forward`、…） | 解码行，如[批量解码](batching.md) |
 | `round_begin(slots)` | 一轮的窗口之前模型的工作（自适应层级跟随槽路由什么）；模型的轮是顺序窗口时也跑（`batch_rows` 0） |
-| `slot_logit_bias()` | 每个槽自己的 `logit_bias` 适用于它的窗口时真（Qwen4 与 Flash-Next，含共享批量窗口） |
+| `slot_logit_bias()` | 每个槽自己的 `logit_bias` 适用于它的窗口时真（Qwen4、Flash-Next 与 Gemma 4，含共享批量窗口） |
 | `draft_batch(peers, anchors, pos, n, count)` | 草稿器能做处在一次遍里每个槽的草稿 |
 
 ## 移植一个模型

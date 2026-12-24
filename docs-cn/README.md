@@ -1,8 +1,8 @@
-> 译自 [README.md](../README.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [README.md](../README.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/basalt-lockup-dark.png"><img src="../assets/basalt-lockup-light.png" alt="Basalt" width="480"></picture></p>
 
-Basalt 是一个面向大语言模型的本地推理引擎：**Qwen3.8-Flash-Next**、**DeepSeek-V4.1-Flash**、**Qwen3.8-27B**、**Qwen4-35B-A3B**、**Qwen3.6-35B-A3B**、**Hy4-flash**、**Inkling 2 Mini**、**ERNIE-5.5-Flash**、**Gemma 4**、**GLM-5.3-Flash**、**Mistral 5 Nano** 和 **Muse Glimmer 1.5**。它运行在 Linux 与 Windows x64 的 NVIDIA Blackwell GPU（sm_120）上，也支持 DGX Spark 与 RTX Spark 的集成 Blackwell（Arm64，sm_121）；放不进显存的部分（专家混合模型的专家）驻留在系统内存中，并可选使用更多 GPU。服务器讲 OpenAI 和 Anthropic 两种 API。网站：[basaltllm.com](https://basaltllm.com)。
+Basalt 是一个面向大语言模型的本地推理引擎：**Qwen3.8-Flash-Next**、**DeepSeek-V4.1-Flash**、**Qwen3.8-27B**、**Qwen4-35B-A3B**、**Qwen3.6-35B-A3B**（opt-in）、**Hy4-flash**、**Inkling 2 Mini**、**ERNIE-5.5-Flash**、**Gemma 4**、**GLM-5.3-Flash**、**Mistral 5 Nano** 和 **Muse Glimmer 1.5**。它运行在 Linux 与 Windows x64 的 NVIDIA Blackwell GPU（sm_120）上，也支持 DGX Spark 与 RTX Spark 的集成 Blackwell（Arm64，sm_121）；放不进显存的部分（专家混合模型的专家）驻留在系统内存中，并可选使用更多 GPU。服务器讲 OpenAI 和 Anthropic 两种 API。网站：[basaltllm.com](https://basaltllm.com)。
 
 <p align="center"><img src="../docs/img/frontend.webp" alt="回复流式输出时的 Basalt 网页界面" width="720"></p>
 
@@ -48,10 +48,10 @@ uv sync                                 # .venv，带 uv.lock 钉住的包；机
 ```sh
 git clone https://github.com/jesdga95/basalt
 cd basalt
-cmake --workflow --preset release       # 每个模型：bin/basalt、bin/basalt-bench、bin/basalt-vision，以及 .venv
+cmake --workflow --preset release       # 默认模型：bin/basalt、bin/basalt-bench、bin/basalt-vision，以及 .venv
 ```
 
-可选：只构建部分模型：
+Qwen3.6-35B-A3B 已弃用，需要 `-DBASALT_MODELS=qwen35moe`。下面的例子只构建其后继架构 `qwen4exp`。
 
 ```sh
 cmake --preset release -DBASALT_MODELS=qwen4exp
@@ -62,7 +62,7 @@ cmake --build --preset release
 测试、或用自己的生成器：[building](building.md)。
 
 然后检查机器。`basalt doctor` 每缺一样（驱动、GPU、cuBLAS、Python 包）就用一行点名并给出修法，
-`basalt serve` 启动前跑同样的检查。Windows 归档在运行时需要 CUDA 13 的 cuBLAS DLL：从 NVIDIA 的 redist 目录
+视频缺 FFmpeg 时给出警告，`basalt serve` 启动前跑同样的检查。Windows 归档在运行时需要 CUDA 13 的 cuBLAS DLL：从 NVIDIA 的 redist 目录
 （`https://developer.download.nvidia.com/compute/cuda/redist/libcublas/windows-x86_64/`，Arm64 上 `windows-arm64/`）
 下载 CUDA 13 的 `libcublas` zip、把 `bin\x64\cublas64_13.dll` 与 `bin\x64\cublasLt64_13.dll`（Arm64 上 `bin\arm64\`）
 拷到 `basalt.exe` 旁边（或把那个文件夹放进 `PATH`），或安装 CUDA 13 工具包；`doctor` 点名它加载不了的 cuBLAS DLL：
@@ -133,7 +133,7 @@ $body = '{"model":"qwen4","messages":[{"role":"user","content":"Reply with the w
 
 每个模型都读文档（PDF、文本），且起草器默认开启，表中另注明的除外。
 
-STQ-Trellis 包使用 Hadamard 旋转的网格编码与混合码率分配（1.50 到 4.00 bpw），以获得更小的显存/内存占用（实测的权重、尺寸与 BF16 KLD 对比在[精度](precision/index.md)）：按专家的（`v8`）用于 [DeepSeek-V4.1-Flash](precision/deepseek41.md#1214-stq-包)（`1214` 1.75 到 3.25 bpw 与 `1017`；单卡、双卡 `--gpu-mode split` 与多卡 `--gpu-mode peer`）与 [Qwen4-35B-A3B](precision/qwen4-35b-a3b.md#stq-包)（`v3` 2.00 到 4.00 bpw、6 到 24 GB 单卡），稠密逐投影的（`PAIR1`）用于 [Muse Glimmer 1.5](precision/museglimmer.md#stq-包)（2.00 到 3.50 bpw MLP / 2.50 到 4.00 bpw 注意力、12 到 24 GB 单卡与多卡 `--gpu-mode split`），更多模型随后跟上。
+STQ-Trellis 包使用 Hadamard 旋转的网格编码与混合码率分配（1.50 到 4.00 bpw），以获得更小的显存/内存占用（实测的权重、尺寸与 BF16 KLD 对比在[精度](precision/index.md)）：按专家的（`v8`）用于 [DeepSeek-V4.1-Flash](precision/deepseek41.md#1214-stq-包)（`1214` 1.75 到 3.25 bpw 与 `1017`；单卡、双卡 `--gpu-mode split` 与多卡 `--gpu-mode peer`）与 [Qwen4-35B-A3B](precision/qwen4-35b-a3b.md#stq-包)（`v3` 2.00 到 4.00 bpw、6 到 24 GB 单卡；解码用 `--gpu-mode peer`），稠密逐投影的（`PAIR1`）用于 [Muse Glimmer 1.5](precision/museglimmer.md#stq-包)（2.00 到 3.50 bpw MLP / 2.50 到 4.00 bpw 注意力、12 到 24 GB 单卡与多卡 `--gpu-mode split`），更多模型随后跟上。
 
 所有模型对比（各自上下文上限、flag 与卡）：[模型](models/index.md)。
 
@@ -168,7 +168,7 @@ Qwen4-35B-A3B、Qwen3.8-Flash-Next、Qwen3.8-27B 与 Muse Glimmer 1.5 读视频�
   [QUASAR-QAT](https://huggingface.co/QUASAR-QAT/Qwen3.8-27B-QUASAR-NVFP4) 的 NVFP4 27B（Apache-2.0）；[z-lab](https://huggingface.co/z-lab/Qwen3.8-27B-DFlash2) 的 DFlash 2 起草器。
 
 感谢所有[贡献](https://github.com/jesdga95/basalt/graphs/contributors)或
-[赞助](https://github.com/sponsors/jesdga95)本项目的人。
+[打赏](https://github.com/sponsors/jesdga95)本项目的人。
 
 ## 许可
 

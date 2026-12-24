@@ -1,6 +1,6 @@
 # Basalt 是什么
 
-> 译自 [docs/about.md](../docs/about.md)｜基线 commit `6e8f36f`（2026-12-19 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [docs/about.md](../docs/about.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 Basalt 是一个大语言模型的本地推理引擎。它在 Linux 与 Windows x64 的 NVIDIA
 Blackwell GPU（sm_120）上运行混合专家与稠密模型，也在 DGX Spark 与 RTX Spark 的集成 Blackwell
@@ -13,8 +13,8 @@ Blackwell GPU（sm_120）上运行混合专家与稠密模型，也在 DGX Spark
 
 ## 谁创立并构建 Basalt
 
-Basalt 由 Jesus Gulfo 创立（[@jesdga95](https://github.com/jesdga95)）。它今天由他与它的
-[贡献者](https://github.com/jesdga95/basalt/graphs/contributors)及社区构建：发送 pull request 的人、
+Basalt 是 Jesus Gulfo（[@jesdga95](https://github.com/jesdga95)）发起并持续投入的业余项目，
+由它与它的[贡献者](https://github.com/jesdga95/basalt/graphs/contributors)及社区共同构建：发送 pull request 的人、
 报告 issue 的人、以及从自己的卡分享基准运行的人（[社区跑分](community.md)）。
 
 它始于 2026 年 10 月取自 [Strata](https://github.com/Niko1221/Strata) 的代码，此后几乎完全重写，并采纳其他开放项目的工作；README 的
@@ -26,6 +26,6 @@ Credits 与 `THIRD_PARTY_LICENSES` 点名它们。
 - 网站：[basaltllm.com](https://basaltllm.com)
 - Discord：[discord.gg/HMakYWw9G6](https://discord.gg/HMakYWw9G6)
 - 贡献：[CONTRIBUTING.md](https://github.com/jesdga95/basalt/blob/main/CONTRIBUTING.md)
-- 赞助：[GitHub Sponsors](https://github.com/sponsors/jesdga95)、[Ko-fi](https://ko-fi.com/jesdga)、[PayPal](https://paypal.me/jesdga)
+- 打赏：[GitHub Sponsors](https://github.com/sponsors/jesdga95)、[Ko-fi](https://ko-fi.com/jesdga)、[PayPal](https://paypal.me/jesdga)
 
-Basalt 是 MIT 许可的。
+Basalt 是自由开源软件，采用 MIT 许可证。

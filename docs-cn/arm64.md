@@ -1,6 +1,6 @@
 # Arm64 与集成 Blackwell GPU
 
-> 译自 [docs/arm64.md](../docs/arm64.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [docs/arm64.md](../docs/arm64.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 Basalt 为带计算能力 12.1 的集成 Blackwell GPU 的 Arm64 构建：Linux 上是 DGX Spark 的 GB10 与
 构建于它的机器；Windows on Arm 上是 RTX Spark 笔记本的 N1X。一个构建为一个 CPU 架构与一个计算
@@ -65,8 +65,8 @@ CPU 与 GPU 共享一个内存池。GB10 的驱动把系统的空闲内存（Mem
 内存、所以页缓存算作已用：一次大下载或文件读取之后紧跟着它可以报告系统可用量的一小部分。它的分配按需取回页缓存、所以 NVML 不给卡尺寸之处规划器把
 集成 GPU 的空闲内存读作主机的可用 RAM（`core/gpu_mem_info.hpp`）、至多池的总量：Linux 上的
 `MemAvailable`、Windows 上的 `GlobalMemoryStatusEx`、它把文件缓存排除在它叫可用的之外、因而给出 OS
-计数的空间而不是分配可以靠逐出赢回的空间。NVML 报告尺寸之处、每个数字至多是 NVML 的、
-主机的只被记录。启动时 Basalt 为每块集成卡记一行、驱动自己的数字在主机的旁边：
+计数的空间而不是分配可以靠逐出赢回的空间。NVML 也报告 carve-out 尺寸之处、见下文。
+启动时 Basalt 为每块集成卡记一行、驱动自己的数字在主机的旁边：
 
 ```
 basalt: gpu 0 is integrated: cudaMemGetInfo <free> MiB free of <total> MiB; host RAM <avail> MiB available of <total> MiB; --vram-reserve-mib <n>
@@ -76,11 +76,13 @@ basalt: gpu 0 is integrated: cudaMemGetInfo <free> MiB free of <total> MiB; host
 都出自同一个池、所以 `--vram-reserve-mib` 与 `--ram-reserve-mib` 一起是留给系统其余部分的空间。
 预留没有集成 GPU 默认值：把它设为 OS 与机器上任何别的所需（几 GiB）。
 
-Windows 下 GPU 有自己的内存：NVIDIA 控制面板里定尺寸的一份保留、Windows 看不见它；更大的一份
-在 GPU 上持有更多专家、留给 Windows 更少 RAM。`cudaMemGetInfo` 把 Windows RAM 的一个共享段加到
-保留之上、并排除虚拟内存 API 映射的（弹性 KV、分段的专家缓存）、所以规划器把每个
-数字读作至多 NVML 的、它只计数保留。GPU 没有 DXGI 非本地预算：主机注册拿驱动
-授予的、如 Linux 上那样。
+Windows 下 GPU 还有一份专用的保留、在 NVIDIA 控制面板里定尺寸、Windows 把它排除在
+主机 RAM 之外。`cudaMemGetInfo` 暴露出该保留之外的共享段时、规划器横跨那个共享池、
+同时空闲内存以三个量封顶：`cudaMemGetInfo`、保留的空闲字节加上主机的可用 RAM
+（以共享段的大小封顶）、以及剩余的承诺内存（以保留自身的空闲字节保底、这样未扩展的
+页面文件不会缩小保留本身、并在虚拟内存句柄的后备缺页到来之前抓住它们）。没有更大的
+共享段或主机读数时、两个数字都留在 NVML 的保留之内。GPU 没有 DXGI 非本地预算：
+主机注册拿驱动授予的、如 Linux 上那样。
 
 集成 GPU 在设备内存里持有每一个被路由专家、且没有设置显式 `--resident-budget-gib` 时，
 规划器跳过把可出借的专家槽与自适应交换空位在主机 RAM 里复制一份（在缓存定尺寸之前

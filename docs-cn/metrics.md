@@ -1,6 +1,6 @@
 # 定容服务器的指标
 
-> 译自 [docs/metrics.md](../docs/metrics.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-15 译｜[索引与约定](INDEX.md)
+> 译自 [docs/metrics.md](../docs/metrics.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-15 译｜[索引与约定](INDEX.md)
 
 `GET /metrics?format=prometheus`（或 `Accept: text/plain` 的抓取）以 Prometheus 文本回答服务器的数字（[统计页](running.md#统计页)）。本页列出定容一台共享服务器的数字：多少请求在同时运行、它们等了多久、KV 缓存有没有空间，以及这占多少 GPU 内存。每个按模型的指标都带 `model_name`；一个模型副本的池报告一个序列，其各副本的数字相加。
 
@@ -11,7 +11,7 @@
 | 指标 | 类型 | 是什么 |
 | --- | --- | --- |
 | `basalt_requests_running` | gauge | 现在正在运行的请求（含被抢占的）。 |
-| `basalt_requests_waiting` | gauge | 在等槽或等其模型轮到的请求。 |
+| `basalt_requests_waiting` | gauge | 在等槽或等其模型轮到的请求。与 JSON 里的 `live.slots.queue_depth` 一样，这也包括在等提示词句柄、或等另一个请求完成共享前缀读取的请求。 |
 | `basalt_request_slots` | gauge | 模型能同时运行的请求数（它的批量槽，无批量时为 1）。 |
 | `basalt_request_queue_time_seconds` | histogram | 从请求到达到其提示词读取开始的时间。桶从 10 ms 到 10 分钟。被退回等 KV 空间的请求继续等待直到被读取；从未开始的请求（等待时被取消）没有样本。与 vLLM 的 `request_queue_time_seconds` 同义。 |
 | `basalt_queue_refused_total{reason}` | counter | 队列限额应答的请求：`full`（429、`--max-queue`）或 `timeout`（503、`--queue-timeout`）。 |

@@ -1,6 +1,6 @@
 # ERNIE-5.5-Flash
 
-> 译自 [docs/models/ernie55.md](../../docs/models/ernie55.md)｜基线 commit `b8ff2114e`（2026-12-18 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/ernie55.md](../../docs/models/ernie55.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 百度的 **ERNIE-5.5-Flash-Preview**（[Hugging Face](https://huggingface.co/baidu/ERNIE-5.5-Flash-Preview)，Apache-2.0 预览权重）。运行命令与任何模型相同：`basalt serve PACK`。它与其他模型支持的对比：[模型](index.md)。舍入与质量：[精度](../precision/ernie55.md)。
 
@@ -39,7 +39,7 @@ python3 tools/convert/dspark_ernie55_attach.py \
 - **注意力：** 37 层 HCA（RoPE 前带无权重 per-head Q-RMSNorm，128:1 压缩 KV 缓存、VHA PostMix 与 attention sinks）与 6 层稀疏 MLA-DSA（带 64 头 Lightning Indexer 与 256 桶确定性 radix top-K）。
 - **MoE：** 每个 MoE 层 512 个被路由专家，top-10 激活 + 共享专家，潜空间 down/up 投影，SiTU-GLU softcap `4.0 / 25.0`。
 - **DSpark：** 3 阶段 SWA-mHC 投机草稿器，取自目标层 `[40, 41, 42]`，每个验证窗口至多提议 7 个 token。
-- **聊天、推理与工具：** `serve/models/ernie55.py` 实现百度的提示词模板、带 `reasoning_effort`（`none`、`low`、`medium`、`high`、`max`）的 `<ernie:think>` 推理，以及并行的 `<ernie:tool_call>` XML 工具调用。
+- **聊天、推理与工具：** `serve/models/ernie55.py` 实现百度的提示词模板、带 `reasoning_effort`（`none`、`low`、`medium`、`high`、`max`）的 `<ernie:think>` 推理，以及并行的 `<ernie:tool_call>` XML 工具调用。请求不提供工具时，调用作为文本留在思考或回答里。
 
 ## 内存
 

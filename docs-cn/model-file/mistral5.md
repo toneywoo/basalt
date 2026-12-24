@@ -1,6 +1,6 @@
 # Mistral 5 Nano 包
 
-> 译自 [docs/model-file/mistral5.md](../../docs/model-file/mistral5.md)｜基线 commit `6e8f36f`（2026-12-19 随上游 main 新译，v0.9.0 发布）｜2026-12-19 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/model-file/mistral5.md](../../docs/model-file/mistral5.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-19 译｜[索引与约定](../INDEX.md)
 
 包（`Mistral-5-Nano-Preview-MXFP4.basalt`）仅从 Mistral 的合并版发布构建
 （[mistralai/NemoChonk-Nano-95B-A7B-Preview](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview)，修订版
@@ -36,7 +36,7 @@ python3 tools/convert/convert.py --checkpoint Mistral-5-Nano-Preview \
 | 稀疏注意力投影、索引器查询 | MXFP8，发布自己的块 32 规模之下 |
 | 共享专家、稠密 MLP、MTP 输入投影 | MXFP8，发布自己的块 32 规模之下 |
 | DeltaProduct 混合器投影 | MXFP8，每 32 值最小的 2 的幂规模 |
-| 输出 head | MXFP8，每 32 值最小的 2 的幂规模（起草器在加载时用它的 2 位副本筛选；主模型验证） |
+| 输出 head | MXFP8，每 32 值最小的 2 的幂规模（起草器在加载时用它的行的 2 位副本筛选；主模型验证，在单请求窗口里、卡有富余时经整个 head 的 2 位副本） |
 | token 嵌入、路由器、潜投影、decay 与 beta 投影、索引器键与 head 权重 | BF16，按存储 |
 | 范数、短卷积、decay 项、残差流的读、写与保留 logits、路由器偏置 | F32 |
 | 视觉塔、合并器与适配器 | BF16，按存储 |

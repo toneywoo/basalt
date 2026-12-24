@@ -1,6 +1,6 @@
 # DeepSeek-V4.1-Flash
 
-> 译自 [docs/models/deepseek41.md](../../docs/models/deepseek41.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/deepseek41.md](../../docs/models/deepseek41.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 运行命令与任何模型相同：`basalt serve PACK`。它与其他模型支持的对比：[模型](index.md)。舍入与质量：[精度](../precision/deepseek41.md)。
 
@@ -36,7 +36,7 @@ python3 tools/convert/convert.py --checkpoint DeepSeek-V4.1-Flash-1214 --stream-
 
 ### 社区 STQ 包
 
-STQ-Trellis（`PAIR1`、`experts.layout` v8）包使用 Hadamard 旋转的网格编码与每专家混合码率分配（1.50 至 4.00 bpw）来降低加载的 RAM + 显存占用、同时把 KLD 保持得低（实测的 WikiText-2 KLD 与尺寸见[精度](../precision/deepseek41.md#1214-stq-包)）。
+STQ-Trellis（`PAIR1`、`experts.layout` v8）包使用 Hadamard 旋转的网格编码与每专家混合码率分配（1.50 至 4.00 bpw）来降低加载的 RAM + 显存占用、同时把 KLD 保持得低（实测的 WikiText-2 KLD 与尺寸见[精度](../precision/deepseek41.md#1214-stq-包)）。PAIR1 专家可以使用 16 位码字窗口（`192..212`，外加追加的 sub-24 码率 `213..216`）、码率 44..64 处的 18 位窗口（`217..227`），或在 `16+18` 包中每专家两者兼用；三种形式在 GPU 与 CPU 上都逐位精确解码。
 
 **1214 检查点包** —— 直接从 `deepseek-ai/DeepSeek-V4.1-Flash-1214` 量化，保留原生 `MXFP8/BF16` 主干、`BF16` 视觉投影器、`Q8_0` DSpark 草稿器与 `Q6_K` Engram 表（`150.2 GiB`，经 `--ple-io direct` 从 NVMe 直接流式读、`0 GiB` RAM）。发布于 [Hugging Face](https://huggingface.co/florian862-art/DeepSeek-V4.1-Flash-1214-STQ-Basalt)（[精度](../precision/deepseek41.md#1214-stq-包)）：
 
@@ -86,7 +86,8 @@ bin/basalt serve DeepSeek-V4.1-Flash-1214-STQ-2.250bpw.basalt --gpu 0,1 --gpu-mo
 ## 长提示词
 
 - 分块为 16,384 token，为放内存对半折至 256。
-- 超过 2,048 token 的读取归还主卡在短提示词工作区之外持有的副本；从 4,096 token 起，无"家"的主卡归还其全部槽。随后同样数量的槽重新打开、为空，并按路由顺序补员；若卡已放不下它们，那是错误，不是更小的层级。
+- 超过 2,048 token 的读取通常归还主卡在短提示词工作区之外持有的副本；从 4,096 token 起，无"家"的主卡归还其全部槽。随后同样数量的槽重新打开、为空，并按路由顺序补员；若卡已放不下它们，那是错误，不是更小的层级。
+- 一块集成 GPU 上全 STQ 专家直接溢到 SSD 时，读取保住其工作区、KV 增长与内存预留之外放得下的多余专家。有虚拟内存时它可以只释放那笔分配的尾部。回到解码时复用兼容槽里的权重、从盘读取其余专家。
 - 有副卡时，分块的每层把其专家分掉：持有该层的卡计算它自己的与 RAM 专家的一份份额（经其自己的 PCIe 链路读取），主卡计算其余；份额按各卡的链路与 SM 时钟定价。每块副卡的提示词缓冲在其槽定尺寸之前出自其自己的内存。
 - `--gpu A,B --gpu-mode split` 下，至少 128 token 的提示词自动打开临时的拆分模式 `PeerShare` 助手，借用空闲的搭档 GPU（`2048` 行 / 3 缓冲，空闲显存紧张时回退 `1024` 行 / 2 缓冲或关闭），提示词结束时关闭它们，使解码保有完整显存。无需额外参数。Prefill 收益随主机 DRAM 与 PCIe 带宽扩展：多通道工作站（四或八通道 DDR5、双 x16 PCIe 链路与充足显存余量）上最大，双通道桌面系统或 x8+x8 拆分拓扑（主机 RAM 或共享 PCIe 根带宽限制并发专家流式）上较小。
 - 不足 48 token 的短提示词与分块尾部在热的显存专家层级旁边经批量解码窗口运行、不借贷它（`lends=0`），避免短多轮或 agentic 追问上的层级淘汰与补员开销。
@@ -96,8 +97,14 @@ bin/basalt serve DeepSeek-V4.1-Flash-1214-STQ-2.250bpw.basalt --gpu 0,1 --gpu-mo
 ## 工具调用
 
 提供了工具时，服务器丢弃第一个参数没有外层调用的 DSML 调用块。块之后的文本仍然可见。无法识别的打开标记仍可能作为文本到来。绝不要执行从散文里提取的工具语法。使用 API 的结构化调用并校验工具名与参数。
+请求不提供工具时，调用作为文本留在思考或回答里。
 
 `tool_choice: "required"` 只用于必须调用工具的轮次。自动选择时，散文仍是合法的。设 `strict: true` 在工具语法关闭时把它打开；它已经开着时不再加第二套语法。`--force-call-on-reopen` 适用于基于块的思考方言，在这里没有作用。
+
+### 以 `</think>` 开头的回复
+
+思考开着时，回复可能以闭合标签开始。服务器按住其后的文本，直到它能分清空的思考块与晚开始的推理：第二个 `</think>` 使被按住的文本成为推理，而提供的工具的调用或回复的结束把它作为回答释放。第一个标签前的前导空白算作没有推理。
+标签不能定下所有情形，因此第二个标签周围的字符说了算。引号或反引号之间的标签、两侧都有空格的标签、或前面一个空格后面一个标点的标签（`the </think> tag`、`Use </think>.`），是回答里的字面标签，其前的文本留在回答里。只有一侧有空格、或没有空格，结束推理。真正空的块且没有后续边界时，把它的回答保持到回复结束。
 
 ## 草稿
 

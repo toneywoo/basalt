@@ -1,6 +1,6 @@
 # Inkling 2 Mini 精度
 
-> 译自 [docs/precision/inkling2.md](../../docs/precision/inkling2.md)｜基线 commit `be8125f3b`｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/inkling2.md](../../docs/precision/inkling2.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Inkling 2 Mini 在哪里舍入以及它的输出如何比较。指南：[Inkling 2 Mini](../models/inkling2.md)。
 方法：[质量套件](quality-suite.md)（首选）。本页上的 KLD、PPL 与 top-1 数字是用 [wikitext KLD](quality.md#wikitext-kld) 测的。
@@ -36,7 +36,7 @@ Inkling 2 Mini 在哪里舍入以及它的输出如何比较。指南：[Inkling
 | 范数、注意力残差 query、路由器、偏置、卷积抽、相对表、clip 规模 | F32 | 按存储 |
 | 循环控制器 | BF16 | 按存储 |
 | 视觉编码器与投影器 | BF16 | 按存储 |
-| DSpark 草稿器 | 文件里 BF16；投影加载时舍入为 Q8_0；它的全层的 K/V fp16、`--kv int8` 时 int8（目标的 int8 量化规则、它自己的稠密布局）、它的窗口层环 fp16 | 仅草稿；目标验证每个 token。它的缓存大小喂专家放置（[草稿](#草稿)） |
+| DSpark 草稿器 | 文件里 BF16；投影加载时舍入为 Q8_0；它的全层的 K/V 在 `--kv fp16` 时 fp16、在 `--kv int8`、`fp8` 与 `nvfp4` 时 int8（目标的 int8 量化规则、它自己的稠密布局）、它的窗口层环 fp16 | 仅草稿；目标验证每个 token。它的缓存大小喂专家放置（[草稿](#草稿)） |
 
 发布把 NVFP4 激活量化标为必需（它自己的服务运行 W4A4）；transformers 与 llama.cpp 运行
 反量化权重、参考也一样。
@@ -235,9 +235,9 @@ DSpark 草稿器只提议；目标检查每个草稿、且解码行在任何窗�
 提示词）、带草稿的贪心输出等于普通贪心输出：那些配置的一个观察、不是
 保证。
 
-`--kv int8` 时草稿器的全层也把它的 K/V 留在 int8（每位置 2.06 KiB 而非 4 KiB）。那改变
-它草稿哪些 token、且它释放的显存归给专家、所以专家放置移动（`--max-context 262144` 的
-16 GB 卡上、RAM 中 2,124 个专家而非 2,236）。目标仍验证每个 token、但服务的输出不是
+`--kv int8`、`fp8` 或 `nvfp4` 时草稿器的全层把它的 K/V 留在 int8（每位置 2.06 KiB 而非 4 KiB）。
+那改变它草稿哪些 token、且它释放的显存归给专家、所以专家放置移动（`--kv int8` 的
+`--max-context 262144` 16 GB 卡上、RAM 中 2,124 个专家而非 2,236）。目标仍验证每个 token、但服务的输出不是
 fp16 草稿器的：32K 与 131K 提示词后的贪心解码在 token 71 与 40 处与 fp16 草稿器的分道、且 BF16
 gate 在 20 块上把平均 KLD 移动 0.00300 -> 0.00357（+0.00056 +/- 0.00039）、PPL +0.05% 与 top-1 +0.02 点、5
 行带着几乎全部 KLD 变化。这些运行同时在放置与草稿器缓存上不同、所以它们不说

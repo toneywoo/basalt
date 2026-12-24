@@ -1,12 +1,12 @@
 # 运行服务器
 
-> 译自 [docs/running.md](../docs/running.md)｜基线 commit `c9873e392`（2026-12-22 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [docs/running.md](../docs/running.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 配置项见[配置总览](configuration/index.md)。诊断参数：`bin/basalt --help`。引擎版本与其构建所在的 commit：`bin/basalt --version`。多模型：[模型与路由](configuration/models.md)。
 
 ## 启动
 
-页面立即可用，模型在页面之后加载。顶栏一行显示模型名及其状态（就绪时显示 `· Ready`，加载中显示 `· 42%`，离线显示 `· Offline`）；在选择器中切换模型即触发加载，选择器里每个模型的行上有一个电源图标用来加载或卸载它、一个睡眠图标用来休眠或唤醒它；被拒绝的加载或卸载会在顶栏显示错误。`/health` 和 `/metrics` 可查询加载进度：`load.percent` 与 `load.gib`，即已落位的 GiB 数占模型全部加载字节数（一张卡、第二张卡、RAM、用 `ple-io ram` 留在 RAM 里的 n-gram 表）的比例。加了 [`--health-loading 503`](configuration/index.md#服务器) 后，加载期间 `/health` 会返回 503 并带 `progress`、`message` 和 `Retry-After`，供前置代理判断就绪（代理把任何 200 都当作就绪）。启动时的加载一旦失败，服务器随即退出。加载期间请求会等待，失败则收到 503。
+页面立即可用，模型在页面之后加载。顶栏里的轮廓变绿即模型已加载完成。顶栏一行显示模型名及其状态（就绪时显示 `· Ready`，加载中显示 `· 42%`，离线显示 `· Offline`）；在选择器中切换模型即触发加载，选择器里每个模型的行上有一个电源图标用来加载或卸载它、一个睡眠图标用来休眠或唤醒它；被拒绝的加载或卸载会在顶栏显示错误。`/health` 和 `/metrics` 可查询加载进度：`load.percent` 与 `load.gib`，即已落位的 GiB 数占模型全部加载字节数（一张卡、第二张卡、RAM、用 `ple-io ram` 留在 RAM 里的 n-gram 表）的比例。加了 [`--health-loading 503`](configuration/index.md#服务器) 后，加载期间 `/health` 会返回 503 并带 `progress`、`message` 和 `Retry-After`，供前置代理判断就绪（代理把任何 200 都当作就绪）。启动时的加载一旦失败，服务器随即退出。加载期间请求会等待，失败则收到 503。
 
 因设置被拒绝的启动（KV 下限、上下文或槽位放不下）以退出码 78 退出，服务器不重试：同样的参数只会被再次拒绝。之后某次加载的其他失败启动（从选择器加载、一次交换、引擎死掉后的重启）在 15 秒后重试：配置了多个模型时重试一次，只有一个模型时重试两次。
 
@@ -22,7 +22,11 @@
 
 GLM 与 ERNIE 只有一个槽，不接受槽数参数。每个槽都能用到完整的 `--max-context`；超过该长度的请求会被 400 拒绝，并写明长度。
 
-每个槽保留三个检查点（系统提示词末尾、最近两轮），因此共享同一段长系统提示词的请求只需读一次；在同一槽里跟随客户端旁路请求（对下一条消息的猜测，连同已有对话一起发送）的那一轮，会从它前面那一轮继续。只有一个槽且未开对话缓存（`--conversation-cache-mib 0`，默认值）时，来自不同前缀的请求会把被顶掉的对话逐个移入 RAM，前提是空闲 RAM 保持在 `--conversation-cache-min-free-mib`（默认 2560）与 `--ram-reserve-mib` 二者中较大者之上。该对话的下一轮会从 RAM 恢复继续。
+每个槽通常最多保留三个检查点（系统提示词末尾、最近两轮），因此共享同一段长系统提示词的请求只需读一次；在同一槽里跟随客户端旁路请求（对下一条消息的猜测，连同已有对话一起发送）的那一轮，会从它前面那一轮继续。各槽共享一个页锁定 RAM 池。一块为一次保存留出。剩下的块至多每槽装一个检查点时，服务器在启动时警告。每条链的第一个检查点最后被淘汰。它们合起来可以填满池，连最新一轮的位置都不留。用更少的槽，或在池限额吃紧且主机 RAM 允许时调高 `--checkpoint-pool-mib`。
+
+单卡上，`--prompt-cache-every N`（默认关）在一条长消息内按 N 的倍数最多保留四个检查点。客户端在长文档之后缩短先前的工具结果或改动一个问题时，下一次读取可以从编辑前最近的检查点继续。这些检查点用池里的空余空间、最先被淘汰，且要求 `--prompt-cache` 大于零。Muse Glimmer 接受 2048 的倍数，例如 `--prompt-cache-every 4096`，于是每个检查点都落在提示词块之间。Qwen4-exp 包（Flash-Next、Qwen4-35B-A3B）要求装得下每个专家的专家缓存。把 Qwen4-exp 的读取切成几段，在两个 token 接近平局时可能改变舍入与回答。
+
+只有一个槽且未开对话缓存（`--conversation-cache-mib 0`，默认值）时，来自不同前缀的请求会把被顶掉的对话逐个移入 RAM，前提是空闲 RAM 保持在 `--conversation-cache-min-free-mib`（默认 2560）与 `--ram-reserve-mib` 二者中较大者之上。该对话的下一轮会从 RAM 恢复继续。
 
 RAM 层级放不下的 park 先淘汰已停放的对话——由淘汰策略挑选的那些——直到它自己的物理 RAM 检查通过；只有连空层级都剩不下足够空闲时才拒绝。同样的淘汰也服务于要离开显存的空闲槽位的对话。写入磁盘层级的对话优先于淘汰 RAM 中的 park。
 
@@ -34,7 +38,7 @@ RAM 层级放不下的 park 先淘汰已停放的对话——由淘汰策略挑�
 
 ### 会话亲和
 
-多槽时，带会话名的请求会发往该会话对话所在的槽，从而下一轮接着已有的 K/V 继续。省略上一回复思考过程的文本轮次在保留最近一轮检查点时仍偏好其会话的槽；只共享系统提示词不够。会话取以下请求头中第一个被设置的，其次取请求体的 `session_id`：`x-llm-flow-id`、`x-claude-code-session-id`、`x-session-id`、`x-session-affinity`、`x-grok-conv-id`、`x-grok-session-id`。都没有的请求按最长共享前缀选槽，其次选最久未用的。一个会话可以占用多个槽：客户端可能对一条会话及其并行子 agent 发同一个会话 id（Claude Code 的 `x-claude-code-session-id`，OpenCode 的 `X-Session-Id` 与 `x-session-affinity`，它们指向父会话），各对话各自守住其 K/V 所在的槽。不延续该会话任何已有槽的请求先取无主的槽；全部槽都有主时，该会话自己最久未用的槽排在别的会话之前。
+多槽时，带会话名的请求会发往该会话对话所在的槽，从而下一轮接着已有的 K/V 继续。省略上一回复思考过程的文本轮次在保留最近一轮检查点时仍偏好其会话的槽；只共享系统提示词不够。会话取以下请求头中第一个被设置的，其次取请求体的 `session_id`：`x-llm-flow-id`、`x-claude-code-session-id`、`x-session-id`、`x-session-affinity`、`x-grok-conv-id`、`x-grok-session-id`。都没有的请求按最长共享前缀选槽，其次选最久未用的。一个会话可以占用多个槽：客户端可能对一条会话及其并行子 agent 发同一个会话 id（Claude Code 的 `x-claude-code-session-id`，OpenCode 的 `X-Session-Id` 与 `x-session-affinity`，它们指向父会话），各对话各自守住其 K/V 所在的槽。不延续该会话任何已有槽的请求先取无主的槽，再取空的空闲槽，之后才顶掉自己的一条对话。
 
 ### 解码槽旁边的提示词读取
 
@@ -88,14 +92,14 @@ API 的 `timings` 对象及对应的 `done` 行数值都是请求级墙钟总量
 
 - 请求（Requests）：队列（每个等待请求的 API、提示词 token 与等待时长）与最近请求，每行一条：时间、id、模型（多模型加载时）与槽（多槽时）、端点、时长、提示词 token、缓存占比、预填充速率、首 token 时间、输出 token 与速率，以及有草稿器或被路由专家时的草稿与其专家的服务位置。
 - 统计（Stats）：每请求 token 数、最后一个请求、服务器启动以来最佳、对话缓存（`conversation`：`parked`、`bytes`、`evictions`、`refused`、`restored`、`restored_ms`）与总计（`totals`），包括开始计数的时间。保存的总计可以跨先前的运行。
-- 槽（Slots）：每槽一张卡，显示其当前请求，空闲槽显示其最后一个请求、上下文及草稿情况；超过四个槽后改用紧凑行。没有模型加载时卡片保留、内容为空。
+- 槽（Slots）：每槽一张卡，显示其当前请求，空闲槽显示其最后一个请求、上下文及草稿情况；超过四个槽后改用紧凑行。`gpu-mode pool` 下它们上方每副本一行，给出其 GPU、实时状态、忙碌槽数与解码速率。没有模型加载时卡片保留、内容为空。
 - 硬件（Hardware）：每张卡的负载、功耗、温度、显存与 PCIe 流量，以及 CPU、RAM、磁盘读取、显存中的专家、驱动与运行时长。
 - 日志（Logs）：控制台行，全部或仅警告。引擎的长缓存行显示为缩写（`cache: restored 187k tokens in 912 ms`）；日志与 `/api/logs` 保留原始行。页脚始终显示最新一行及请求与 token 总计。
 
 引擎自身的数字，由服务器在引擎就绪后用 `STATS` 询问：
 
 - `/metrics` 的 `experts_map`：`total` 专家数，以及每个被采样专家的 `tier`（0 显存、1 对等卡、2 RAM、3 文件）、`routed`（每秒解码查找数，无运行时为 0）与 `recent`（其查找，按每秒 0.85 衰减）。
-- `/slots` 每槽：运行中请求的 `started`（epoch 秒）、`path`（端点）与 `prompt_ms`（读取耗时）；其当前或最后一个请求的 `accept_pos`（按草稿位置计的接受比）与 `accept_hist`（每解码窗口 token 数，60 秒内每秒一个样本）；有被路由专家的模型还有 `hit`：其窗口的查找分为 `vram`、`peer`（总线拷贝或另一张卡）与 `cpu`，另有每秒的 `lookups_s`、`peer_s`、`ram_s`。多槽共享的批量窗口为每个槽各计其查找；槽经 `gpu-mode split` 各阶段运行的模型不计每槽的查找。
+- `/slots` 每槽：运行中请求的 `started`（epoch 秒）、`path`（端点）与 `prompt_ms`（读取耗时）；其当前或最后一个请求的 `accept_pos`（按草稿位置计的接受比）与 `accept_hist`（每解码窗口 token 数，60 秒内每秒一个样本）；有被路由专家的模型还有 `hit`：其窗口的查找分为 `vram`、`peer`（第二张卡持有的专家）、`bus`（经总线拷入一张卡的专家）与 `cpu`，另有每秒的 `lookups_s`、`peer_s`、`bus_s`、`ram_s`。`/metrics` 以 `basalt_expert_lookups_total{tier=}`（`vram`、`peer`、`bus`、`ram`、`ssd`）计数同样的划分。多槽共享的批量窗口为每个槽各计其查找；槽经 `gpu-mode split` 各阶段运行的模型不计每槽的查找。
 - `/metrics` 的 `history.gpus[]`：每卡序列 `util`、`power`、`temp`、`mem_used`、`pcie_rx_mb` 与 `pcie_tx_mb`，60 个样本、每个 1 秒。
 - `/metrics` 的 `engine`：`commit`（构建的提交号）与 `expert_slots`（每张卡当前持有的专家数，休眠时更少）。
 - `/metrics` 的 `hardware`：每卡的 `sm_clock` 与 `mem_clock`（MHz）、`throttle`（压低时钟的原因，无则为空）、`expert_slots` 与 `h2d_gbps`（启动测得主机的到设备链路带宽；Flash-Next 测它，其余模型省略）；`cpu_ccd`（共享 L3 缓存的每组建核的负载）、`ram_parts`（仅 Linux）与 `disk_hist`（读取速率最近 60 秒）。`ram_parts` 中 `experts`（RAM 中持有的专家权重）与 `other` 合计为 `ram_used`。单独的 `page_cache` 读数可能包含操作系统计为可用的内存。
@@ -106,11 +110,11 @@ API 的 `timings` 对象及对应的 `done` 行数值都是请求级墙钟总量
 
 ## 页面独占端口：`--web-port`
 
-`--web-port N` 把页面放在一个独占的监听器上（`--web-host`，默认 `127.0.0.1`），于是 API 可以对外发布（隧道、`--host 0.0.0.0`）而页面留在这台电脑上。页面的端口服务项目页面、`/web/*`、字体、`/api-monitor`、`/status`、页面数据（`/api/state/stream`、`/api/logs`、`/api/monitor`、聊天的文档路由）与模型控制（`/load`、`/unload`、`/sleep`、`/wake`、`/v1/load`、`/v1/unload`、`/models/load`、`/models/unload`、`/v1/vram`、`/v1/trace`、`/v1/cache/clear`、`/api/pricing`、`/api/totals-reset`）。`--port` 服务其余一切：`/v1/*`、Anthropic 路径、Kobold、tokenizer 路由、`/metrics`、`/props`、`/slots`。每方对另一方的路由答 404；`/health` 与 `/api/health` 两边都答。`--api-key` 对两边的守护与单端口时相同：页面不需要它就能加载，其数据需要它。聊天、Salty 与基准按浏览器打开页面所用的主机调用 `--port`（`--host` 是与 `--web-host` 不同的地址时按 `--host`），且 API 端口经 CORS 放行页面、无需 `--cors-origin`。`--open` 打开页面的端口。端口被占用会中止启动并点名其 flag；`--web-port` 等于 `--port`、以及只有 `--web-host` 没有 `--web-port`，同样中止。
+`--web-port N` 把页面放在一个独占的监听器上（`--web-host`，默认 `127.0.0.1`），于是 API 可以对外发布（隧道、`--host 0.0.0.0`）而页面留在这台电脑上。页面的端口服务项目页面、`/web/*`、字体、`/api-monitor`、`/status`、页面数据（`/api/state/stream`、`/api/logs`、`/api/monitor`、聊天的路由）与模型控制（`/load`、`/unload`、`/sleep`、`/wake`、`/v1/load`、`/v1/unload`、`/models/load`、`/models/unload`、`/v1/vram`、`/v1/trace`、`/v1/cache/clear`、`/api/pricing`、`/api/totals-reset`）。`--port` 服务其余一切：`/v1/*`、Anthropic 路径、Kobold、tokenizer 路由、`/metrics`、`/props`、`/slots`。每方对另一方的路由答 404；`/health` 与 `/api/health` 两边都答。`--api-key` 对两边的守护与单端口时相同：页面不需要它就能加载，其数据需要它。聊天、Salty 与基准按浏览器打开页面所用的主机调用 `--port`（`--host` 是与 `--web-host` 不同的地址时按 `--host`），且 API 端口经 CORS 放行页面、无需 `--cors-origin`。`--open` 打开页面的端口。端口被占用会中止启动并点名其 flag；`--web-port` 等于 `--port`、以及只有 `--web-host` 没有 `--web-port`，同样中止。
 
 ## 驻留对话保住其 RAM
 
-`--conversation-cache-mib` 驻留对话的层级是普通主机内存，不加干预时，机器需要空间的那一刻操作系统会把它压缩换出：常驻专家副本通过驱动做了页锁定，检查点池也为其设备副本做了页锁定，于是驻留 K/V 成了此处唯一可被随意回收的大块主机内存。在一台 59 GiB 的机器上，一边跑 220k token 的聊天、一边放 24 GiB 常驻专家副本时，引擎自己 10.64 GiB 中有 8.63 GiB 进了 swap 的都是驻留 K/V；每次对话切换都带来每秒 0.45-0.81 GiB 的主缺页、持续几秒（峰值每秒 21.2 万页），内存压力 `full` 高达 33%，音频守护进程在旁边跟着缺页。现在驻留 K/V 在其保持驻留期间做页锁定，上限为层级自身大小减去 RAM 预算不肯让出的部分；对话被恢复、淘汰或清除的那一刻锁即解除，因此锁定总量随驻留集合变化。操作系统拒绝的区间（`RLIMIT_MEMLOCK`，或 RAM 已在别处承诺）就保持可分页：对话照常驻留，只是取回慢一些，驻留行会在其驻留字节数旁点名该层级的页锁定总量。代价是明确的：回收转向模型的页缓存，冷预填充会多等一会儿磁盘；不再难受的是切换。
+`--conversation-cache-mib` 驻留对话的层级是普通主机内存，不加干预时，机器需要空间的那一刻操作系统会把它压缩换出：常驻专家副本通过驱动做了页锁定，检查点池也为其设备副本做了页锁定，于是驻留 K/V 成了此处唯一可被随意回收的大块主机内存。在一台 59 GiB 的机器上，一边跑 220k token 的聊天、一边放 24 GiB 常驻专家副本时，引擎自己 10.64 GiB 中有 8.63 GiB 进了 swap 的都是驻留 K/V；每次对话切换都带来每秒 0.45-0.81 GiB 的主缺页、持续几秒（峰值每秒 21.2 万页），内存压力 `full` 高达 33%，音频守护进程在旁边跟着缺页。默认情况下，驻留 K/V 在其保持驻留期间做页锁定，上限为层级自身大小减去 RAM 预算不肯让出的部分；对话被恢复、淘汰或清除的那一刻锁即解除，因此锁定总量随驻留集合变化。操作系统拒绝的区间（`RLIMIT_MEMLOCK`，或 RAM 已在别处承诺）就保持可分页：对话照常驻留，只是取回慢一些，驻留行会在其驻留字节数旁点名该层级的页锁定总量。代价是明确的：回收转向模型的页缓存，冷预填充会多等一会儿磁盘。用 `--conversation-cache-page-lock off` 可让驻留 K/V 保持可分页，而不关闭 RAM 缓存。
 
 ## 磁盘上的对话：`--conversation-cache-disk-mib`
 
@@ -146,7 +150,7 @@ Qwen3.8-Flash-Next 把空闲 RAM 装不下整个镜像、或其镜像超过 RAM 
 
 ## 借出显存：`POST /v1/vram`
 
-启用 `--vram-elastic` 后，`POST /v1/vram` 带 `{"reserve_mib": N}` 调整专家缓存以留出 N MiB 空闲（`null`：启动时的预留）。调整需要在请求间隙进行。空闲时立即生效并回 `200` 附新数字。有请求在跑时排队并回 `202 {"status": "pending"}`：待运行中的请求结束后生效，期间到达的请求为它等待，因此稳定流量无法把它一直挡着。后到的 POST 替换已排队的（`"replaced": true`）。请求体不合法回 `400`。模型休眠期间，预留被保留并在唤醒时生效（`200 {"status": "asleep"}`），未加载时同理。`GET /v1/status` 显示 `vram.pending`（排队中的预留，或 `null`）、`vram.applied` 与 `vram.error`（引擎拒绝了排队的那个）。[同时加载多个模型](configuration/models.md#同时加载多个模型)时，每个已加载的模型都应用该预留，应答在 `models` 里列出每个模型各自的。
+在 [Mistral 5](models/mistral5.md#借出显存)上或启用 `--vram-elastic` 后，向 `POST /v1/vram` 发 `{"reserve_mib": N}` 留出 N MiB 空闲，或发 `{"reserve_mib": null}` 恢复启动时的预留。调整需要在请求间隙进行。空闲时立即生效并回 `200` 附新数字。有请求在跑时排队并回 `202 {"status": "pending"}`：待运行中的请求结束后生效，期间到达的请求为它等待，因此稳定流量无法把它一直挡着。后到的 POST 替换已排队的（`"replaced": true`）。请求体不合法回 `400`。模型休眠期间，预留被保留并在唤醒时生效（`200 {"status": "asleep"}`），未加载时同理。`GET /v1/status` 显示 `vram.pending`（排队中的预留，或 `null`）、`vram.applied` 与 `vram.error`（引擎拒绝了排队的那个）。[同时加载多个模型](configuration/models.md#同时加载多个模型)时，每个已加载的模型都应用该预留，应答在 `models` 里列出每个模型各自的。
 
 ## 飞行记录器：`POST /v1/trace`
 
@@ -176,9 +180,10 @@ Basalt 拒绝会让机器没有内存可用的设置，且绝不缩水你要求�
 - `--vram-reserve-mib` 低于 256 时在 Windows 与 WSL2 上抬到 256（Linux 上 128），启动日志会说明：空闲显存太少会让驱动把显存页调出去。
 - `--ram-reserve-mib`（默认 2048）是留给系统其余部分的空闲 RAM。在 Linux 上全额预留适用于主机 RAM 与共享的祖先 cgroup，只有进程自己可见的 cgroup 把它的预留封顶在 2048 MiB。引擎先分配其主机缓冲，或在之后页锁定时扣住其 RAM；专家层级随后取空闲 RAM 减去预留、再减去驱动对其钉住页的追踪（启动日志中的 `RAM floor ...`）。Flash-Next 的副本在预留之外再留 2 GiB，给引擎读完空闲 RAM 后取用的主机内存（CUDA graphs、第一个请求），因此空闲 RAM 稳定在守卫之上而不是贴着它。Windows 上，超出钉住额度的补员被锁为普通内存并经 CUDA 暂存拷贝，补员也留出那份额度、外加加载检查看门狗的 1 GiB 下限与预留；其他平台只保留计划的预留。有专家留在文件里时，层级还为其读取所经的操作系统文件缓存留出下限：一个提示词分块的文件读取加两层这些专家的份额，至少 4 GiB，且从不超过专家缺的那部分 RAM。小预留旁边闲置的程序可能被换出。
 - 服务期间，RAM 守卫守住预留：低于它，就把对话驻留到磁盘或丢弃。请求最多等 30 秒等 RAM 回来；整个等待期间一直低，则后续请求不再等待，直到回到预留之上。只有 RAM 危急时运行中的请求才以错误停止（空闲低于 1 GiB，或更小时低于预留的一半，或内存压力下低于预留：Linux 看 `/proc/pressure/memory` 上因内存停顿的任务；Windows 无此读数，连续 10 秒低于预留）。停止时会点名自引擎就绪以来什么在涨：别的程序，或引擎自己的 RAM（那就调低 `--resident-budget-gib`）。`--ram-reserve-mib 0` 关闭守卫。
+- 加载期间，服务中的启动在空闲 RAM 少于 1 GiB、或更小于一个更小的 `--ram-reserve-mib` 时停止；`0` 也关闭这项检查，RAM 耗尽的加载此后可能让整台机器交换、或在一次分配上失败。Windows 上同样的检查与守卫看承诺内存（[平台](platforms.md#windows-的限制)）。
 - SSD 上的专家只给一个警告，各模型相同：`N experts on SSD (X GiB) · free X GiB RAM`。控制台重复它，统计页增加一个 SSD 层级并把其 Experts 标题变琥珀色。
 - 磁盘层级把其下限保持在预留之上一个 GiB。
-- `--resident-budget-gib` 若会留下少于下限的量，会被拒绝并给出最大安全值。
+- `--resident-budget-gib` 是一个上限。Qwen4-35B-A3B 把页锁定副本限制在下限之上的空间内。
 - 自动 RAM 副本在专家之外为自适应交换的空位留出余地，因此它们不需要自己的设置。显式给出的 `--resident-budget-gib` 若在 RAM 空间的空位自身大小之内，会为它们归还最冷的专家：无处可去的被逐专家根本不被逐，层级也不动。
 - Windows 与 WSL2 上，页锁定的 RAM 副本对照机器将要钉住的东西做计划，而不只是空闲 RAM：自动副本（没有 `--resident-budget-gib`）也把它的整个 arena（专家、自适应交换的空位与提示词路径的出借区）限制在机器总 RAM 的 45%。当这个上限容得下整个专家集与空位时，出借区留在上限剩下的空间里，且只在单卡上如此（用 `--gpu-mode peer` 或另一张卡的专家时，补集与空位单独钉在上限之下、没有出借区）；否则最热的专家被保留到上限为止，其余的从映射的文件读取、没有出借区。启动日志点名这个界限（`page-locked complement bounded to ... GiB`）。显式给出的 `--resident-budget-gib` 不会被那个天花板压低；它仍受高于预留的空闲 RAM 限制。
 
@@ -199,7 +204,7 @@ Basalt 拒绝会让机器没有内存可用的设置，且绝不缩水你要求�
 
 ## 视频
 
-开启图像输入后，Qwen4-35B-A3B、Qwen3.8-Flash-Next、Qwen3.8-27B 与 Muse Glimmer 1.5 30B 可读视频（DeepSeek、Hy4-flash、Inkling 2 Mini、ERNIE-5.5-Flash、Gemma 4 与 Mistral 5 Nano 不可）。用户消息指名视频的方式与指名图像相同，来源也是同一批[来源](configuration/image-sources.md)：
+开启图像输入后，Qwen4-35B-A3B、Qwen3.8-Flash-Next、Qwen3.8-27B 与 Muse Glimmer 1.5 30B 可读视频（DeepSeek、Hy4-flash、Inkling 2 Mini、ERNIE-5.5-Flash、Gemma 4 与 Mistral 5 Nano 不可）。用户消息或工具结果指名视频的方式与指名图像相同，来源也是同一批[来源](configuration/image-sources.md)：
 
 | API | 部件 |
 | --- | --- |
@@ -207,7 +212,7 @@ Basalt 拒绝会让机器没有内存可用的设置，且绝不缩水你要求�
 | Responses | `{"type": "input_video", "video_url": "..."}` |
 | Anthropic | `{"type": "video", "source": {"type": "base64", "media_type": "video/mp4", "data": "..."}}`，或 `url` 来源 |
 
-帧按模型自己的处理器的采样方式采样：每秒 2 帧，4 到 768 帧，均匀间隔。部件可设 `fps`（至多 60）与 `max_frames`（4 到 768）。所有帧缩放到同一尺寸，使整段视频装进 `video-max-tokens`（默认用模型自己的视频预算，Qwen4-35B-A3B 为 12,288 图像 token，其余 8192），每对帧作为一张图片读取、其时间写进提示词。Muse Glimmer 按 Meta 的 vLLM 移植读视频：每秒 2 帧（至多 600）、每帧缩放到至多 256 个 56 像素的格、一帧对的 patch 的每个 2 x 2 方块取平均（发布版的视频压缩比 4），所以一对至多 256 token；`video-max-tokens` 对它不适用。音频与旋转元数据不读：手机的竖拍片段会以横的方向到达。
+帧按模型自己的处理器的采样方式采样：每秒 2 帧，4 到 768 帧，均匀间隔，每帧是其时刻屏幕上的那一帧。部件可设 `fps`（至多 60）与 `max_frames`（4 到 768）。所有帧缩放到同一尺寸，使整段视频装进 `video-max-tokens`（默认用模型自己的视频预算，Qwen4-35B-A3B 为 12,288 图像 token，其余 8192），每对帧作为一张图片读取、其时间写进提示词。Muse Glimmer 按 Meta 的 vLLM 移植读视频：每秒 2 帧（至多 600）、每帧缩放到至多 256 个 56 像素的格、一帧对的 patch 的每个 2 x 2 方块取平均（发布版的视频压缩比 4），所以一对至多 256 token；`video-max-tokens` 对它不适用。存储时转了方向的片段（如手机的竖拍片段）按直立读取。音频不读。
 
 解码使用机器上的 FFmpeg 6、7、8 或 9（见[平台](platforms.md#视频用的-ffmpeg)）。启动时服务器打印 `video  on, FFmpeg 8 (...)`，或带原因的 `video  off`，此后视频会以该原因被拒绝。视频可以大到 1 GiB，装在持得下整个视频的容器里（MP4/MOV、Matroska/WebM、AVI、MPEG-PS/TS、Ogg、FLV、WMV、MXF、裸 H.264/HEVC/AV1 及类似）；播放列表、清单与脚本被拒绝。
 

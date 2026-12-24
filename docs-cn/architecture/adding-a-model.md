@@ -1,6 +1,6 @@
 # 加入模型
 
-> 译自 [docs/architecture/adding-a-model.md](../../docs/architecture/adding-a-model.md)｜基线 commit `c9873e392`（2026-12-22 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/architecture/adding-a-model.md](../../docs/architecture/adding-a-model.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 模型住在 `src/models/<arch>/` 与 `include/basalt/models/<arch>/`。共享代码从不点名它（`tools/check_model_layering.sh` 检查这一点）。
 
@@ -70,7 +70,7 @@ core::KvFloorShape kv_floor_shape(/* pack, flags, card */);
 
 - 基准 token id 放进 `data/bench/<arch>`。质量对着 BF16 参考用[质量套件](../precision/quality-suite.md)测（`basalt-bench --quality REF.safetensors`；`--kld --kld-base FILE` 运行 wikitext KLD 门槛）。
 - 标志在 `data/flags.toml` 里声明：只属于部分模型的标志在 `models` 里点名它们，所有模型都接受但少数例外的标志在 `except` 里点名；`python3 tools/flags/gen.py` 随后写出由这张表生成的文件。解析器读值；适配器在 `apply_flag` 里存它自己的一个标志、在 `finish_flags` 里检查整个集合。模型缺的标志是正常的未知参数错误。token id 标志默认用包的 token。
-- 启动（`ModelAdapter::start`）分三步运行。模型的 `plan` 决定并分派一切，按其定尺寸的依赖顺序（权重，然后是依据剩下内存定尺寸的东西：缓存、层级、副卡的提示词阶段），并把文件里它读的每个范围排进一个 `LoadPlan`（`basalt/core/loader.hpp`），把计划自己放置的字节的副本（第二个家、一个阶段的图像）作为内存来源；此时什么都还没放置。启动把计划的字节作为一个总量通告，在线程池上以一趟无缓冲的方式放置（先是要去某张卡的各范围，主卡然后其余卡，每个都经小的钉住暂存流式传输；然后是要去 RAM 的各范围；那一条进度条点名阶段与它自己的部分：`loading model weights: cuda0 3.1/12.5`，…，`ram`；每个目的地的份额从计划求和、结果行按它分割总量：`loaded 76.8GiB 30.1s  cuda0=12.5GiB ram=64.3GiB`），然后调用模型的 `attach`：需要已落地字节的东西（打包形式、检查、给副卡的卡计时）与会话，当它们之后没有再定尺寸的东西时。缓存或层级依据它们留下的内存给自己定尺寸时，模型改为在 `plan` 里做它的会话。`core/ram_load` 分派并钉住 RAM 层级：`plan` 分派它，这一趟在往它里面读时给它页，它的读取落地后钉住它（在 `attach` 里，或作为计划的一步 `LoadPlan::after_reads`，当这一趟从它复制时），所以启动在其字节到达之前不持有 RAM；在那次钉住之前定尺寸的层级把该卡上钉住映射要用的显存空着（`pin_mapping_bytes`）；副卡的提示词阶段取共享的 `core::PromptStage` 与其启动行（`basalt/core/prompt_stage.hpp`）。
+- 启动（`ModelAdapter::start`）分三步运行。模型的 `plan` 决定并分派一切，按其定尺寸的依赖顺序（权重，然后是依据剩下内存定尺寸的东西：缓存、层级、副卡的提示词阶段），并把文件里它读的每个范围排进一个 `LoadPlan`（`basalt/core/loader.hpp`），把计划自己放置的字节的副本（第二个家、一个阶段的图像）作为内存来源；此时什么都还没放置。启动把计划的字节作为一个总量通告，在线程池上以一趟无缓冲的方式放置（先是要去某张卡的各范围，主卡然后其余卡，每个都经小的钉住暂存流式传输；然后是要去 RAM 的各范围；那一条进度条点名阶段与它自己的部分：`loading model weights: cuda0 3.1/12.5`，…，`ram`；每个目的地的份额从计划求和、结果行按它分割总量：`loaded 76.8GiB 30.1s  cuda0=12.5GiB ram=64.3GiB`），然后调用模型的 `attach`：需要已落地字节的东西（打包形式、检查、给副卡的卡计时）与会话，当它们之后没有再定尺寸的东西时。缓存或层级依据它们留下的内存给自己定尺寸时，模型改为在 `plan` 里做它的会话。`core/ram_load` 分派并钉住 RAM 层级：`plan` 分派它、读取填充它的页。共享同一个 `LoadItem::ready` 回调的主机文件范围在完成它们最后一块的那个 worker 上运行它一次。专家层级每层用一个组，这样注册可以与剩余的读取重叠。带共享注册预算或处于 CMA 压力下的层级等整趟结束。其他消费者可以在 `attach` 里或在 `LoadPlan::after_reads` 里钉住、在从 RAM 复制之前。定尺寸必须为卡上的映射留出空间（`pin_mapping_bytes`）。副卡的提示词阶段取共享的 `core::PromptStage` 与其启动行（`basalt/core/prompt_stage.hpp`）。
 - 对话：`save_cells` 与 `restore_cells` 给 RAM 与磁盘层级它们需要的东西。
 - 多块 GPU：`ModelAdapter::gpu_modes()` 说明每个 `gpu-mode` 接受的卡数上限（0：不运行；共享代码在加载之前拒绝它，列出模型运行的模式）。一个模式是加载后的模型派生自的钩子类，像批量一样：`model::PeerHooks`（副卡持有什么、它的空间、模型对共享交易做什么）与 `model::SplitHooks`（每层需要什么、每卡有什么；共享驱动器按份额切割）。模型在其 `LoadRequest` 里收到 `GpuCards` 并写启动行里每张卡的部分；它从不给模式定价或挑切割点。模型可以在给它的模式内部给第二卡的提示词份额定价——共享的 `peer_take` 定价，不是标志；一个布局门槛决定哪些层根本够格。专家散布到每一层的模型没有连续的副卡块。用 `--diag-gpu-check` 与 `tools/gpu_identity.py` 对着一块卡检查它（[多块 GPU](multi-gpu.md)）。
 - 一趟过权重里的多个槽：把会话派生自 `model::BatchSession`、写它的钩子并运行批量检查，见[批量解码](batching.md#给模型加入批量解码)；然后让缓存由 KV 池支撑、在 `ModelAdapter::pooled_slots` 里说明并按 `model::batch_window_rows` 给批量窗口定尺寸，见[连续批处理](continuous.md#移植一个模型)。

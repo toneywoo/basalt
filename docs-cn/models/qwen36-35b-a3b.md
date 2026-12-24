@@ -1,6 +1,9 @@
 # Qwen3.6-35B-A3B
 
-> 译自 [docs/models/qwen36-35b-a3b.md](../../docs/models/qwen36-35b-a3b.md)｜基线 commit `be8125f3b`｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/qwen36-35b-a3b.md](../../docs/models/qwen36-35b-a3b.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+
+**Qwen3.6-35B-A3B 已弃用。** 默认构建包含它的后继 [Qwen4-35B-A3B](qwen4-35b-a3b.md)。
+要运行已有的 Qwen3.6-35B-A3B 包，用 `-DBASALT_MODELS=qwen35moe` [从源码构建](../building.md#只构建部分模型)。
 
 基于 Qwen3.5/3.6 混合架构栈构建的混合专家（MoE）模型（`qwen35moe`）。在一块 Blackwell GPU 上运行，命令与任何模型相同：`basalt serve PACK`。它与其他模型支持的对比：[模型](index.md)。舍入与质量：[精度](../precision/qwen36-35b-a3b.md)。
 

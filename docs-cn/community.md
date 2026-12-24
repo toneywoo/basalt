@@ -1,13 +1,13 @@
 # 社区跑分
 
-> 译自 [docs/community.md](../docs/community.md)｜基线 commit `c9873e392`（2026-12-22 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [docs/community.md](../docs/community.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 [basaltllm.com/community](https://basaltllm.com/community/) 列出用户提交的基准运行、全部用同一预设取得所以行可比。每次运行是一个文件、`docs/community/runs/<model>/<id>.json`、它们共享的预设是 `docs/community/preset.json`。一次运行落在 `main` 上时、一个 action 把文件拷进页面读的表、所以合并的运行在几分钟内出现。
 
 ## 添加你的运行
 
 1. 停掉任何在运行的 Basalt 服务器以释放 GPU、然后运行 `basalt-bench --community --model PACK --submitter NAME`。bench 每个测量启动引擎一次、在 stderr 上显示加载进度、把它的行写进 `docs/community/runs/` 下并打印它。GPU 0 默认单独运行。要更多卡、把主卡列在前面并给一个模式、例如 `--gpu 0,1 --gpu-mode peer` 或 `--gpu 0,1 --gpu-mode split --gpu-share 3,1`。行记录引擎识别的每块卡（包括 peer）的功率与采样的时钟。各模型支持的模式与份额见 [GPUs](configuration/gpus.md)。
-2. `--submitter NAME` 是必需的：你想显示的名字（一个不带空格的 name、至多 40 字符；它不被验证）。`notes`（至多 200 字符）可选、手工添加。
+2. `--submitter NAME` 是必需的：你想显示的名字（一个不带空格的 name、至多 40 字符；它不被验证）。`--notes TEXT`（至多 200 字符、不带链接、`@` 或标记）可选；你也可以在 JSON 文件里手工添加或编辑 `notes`。
 3. 审查 `docs/community/runs/` 下的新文件、提交它并开一个 pull request。文件名是运行的 id（见下）：如果你已有同一设置的运行、bench 覆写那个文件、保留它的 `notes` 并说明；检查 notes 仍然适用。`--community-dir DIR` 写在另一个社区文件夹下（持有 `runs/` 的那个）。bench 写不了文件时、它打印行并说去哪里保存。
 
 ### 来自发布压缩包

@@ -1,8 +1,8 @@
-> 译自 [docs/building.md](../docs/building.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [docs/building.md](../docs/building.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 # 构建与测试
 
-`cmake --workflow --preset release` 配置 `build/` 并把每个模型构建进 `bin/`、把服务器的 Python 环境构建进
+`cmake --workflow --preset release` 配置 `build/` 并把默认模型构建进 `bin/`、把服务器的 Python 环境构建进
 `.venv`（[README](README.md) 的快速开始）。本页其余部分面向你自己的构建：只构建部分模型、测试、或换一个生成器。
 Windows：[平台](platforms.md)。
 
@@ -10,14 +10,21 @@ Windows：[平台](platforms.md)。
 
 配置在任何东西编译之前检查这些，缺什么就停下，用一行点名缺的是什么、它找到了什么、去哪里拿：
 
-- 发布压缩包所用 CUDA 版本（`major.minor`，见 `.github/workflows/release.yml` 的 `CUDA_VERSION`）或更新的
-  nvcc。它是 `-DCMAKE_CUDA_COMPILER`、`CUDACXX`、`PATH`、`CUDA_PATH` 或 `/usr/local/cuda/bin` 里的那个，
-  按此顺序；Visual Studio 生成器下是工具集的 `cuda=` 或 `CUDA_PATH` 的工具包，后者需要它的 Visual Studio 集成。
+- nvcc。最低要求是 `.github/workflows/release.yml` 里默认 `CUDA_VERSION` 的 `major.minor` 部分。
+  全新配置时，设 `-DCMAKE_CUDA_COMPILER=/path/to/nvcc` 来选它，或设 `CUDACXX`。否则搜索把 `CUDA_PATH`
+  当作 `PATH` 之前的提示，`/usr/local/cuda/bin` 作为回退。Visual Studio 使用工具集的 `cuda=` 或
+  `CUDA_PATH` 的工具包，后者需要它的 Visual Studio 集成。
 - Basalt 能用来构建的生成器：Ninja（`PATH` 上有 `ninja`；Windows 上要在 Visual Studio 环境内）、Unix
   Makefiles，或 Visual Studio 2022 或更新。
 - Linux 上 GCC 13 或更新，Windows 上 MSVC 19.44 或更新。Clang 照单全收，未经测试。
 
 `CMakePresets.json` 需要 CMake 3.30 或更新（它选用 `cmake/presets/` 下主机的预设文件）；手动配置需要 3.24。
+
+要把源码构建与发布压缩包对比，检查配置时的 `basalt: nvcc` 行与[发布清单](release-manifest.md)里压缩包的
+`cuda_version`。工具包可能因平台而异。
+
+例如，解码窗口乘积在 CUDA 13.2 或更新上直接把 FP4（E2M1）与 FP8（E4M3）转成 BF16，在 13.0 或 13.1 上
+经 FP16 转。在这些路径之间切换需要重新构建。
 
 ## 服务器的 Python 环境
 
@@ -77,17 +84,56 @@ cmake --build build
 
 生成器在构建目录首次配置时定死：要换就配置进新目录，或删掉旧目录。
 
+## 可选的主机优化
+
+这三项设置默认关闭，在 Linux 上用 GCC 对 C、C++ 与 nvcc 的主机遍独立生效。需要各自
+`bin/` 的每个构建使用单独的工作树（worktree）。把 `PACK` 换成模型文件。
+
+- `-DBASALT_HOST_TUNE=<cpu>` 给 C、C++ 与 nvcc 主机编译器传 `-mtune=<cpu>`。例如用
+  `-DBASALT_HOST_TUNE=znver5` 或 `-DBASALT_HOST_TUNE=skylake`。CMake 检查三者都接受该目标。
+  调优保留基线 ISA、按文件的向量 flag 与运行时 CPU 检查。要恢复编译器默认，
+  用 `-DBASALT_HOST_TUNE=` 重新配置。
+- `-DBASALT_PGO=GENERATE` 用线程安全的计数器给 C 与 C++ 插桩。在具有代表性的请求上训练，
+  然后用 `-DBASALT_PGO=USE` 重新配置同一个构建目录以读取它的 `pgo/` 配置文件。各阶段之间
+  保持源码、编译器、路径与其他选项不变。其中任何一项变化时用一个全新的构建目录。
+
+```sh
+cmake -S . -B build-pgo -G Ninja -DBASALT_MODELS=mistral5 -DBASALT_PGO=GENERATE
+cmake --build build-pgo --target basalt-bench
+bin/basalt-bench --model PACK -t conv,struct,prose
+cmake -S . -B build-pgo -DBASALT_PGO=USE
+cmake --build build-pgo --target basalt-bench
+```
+
+- `-DBASALT_BOLT=ON` 在 `basalt` 里保留重定位并添加两个目标。安装 `llvm-bolt` 及其插桩
+  运行时。插桩的引擎在退出时把 `basalt.fdata` 写进构建目录。在一个会话里训练它，
+  在重新构建之前优化同一个二进制。优化后的副本把 `bin/basalt` 留在原处。
+
+```sh
+cmake -S . -B build-bolt -G Ninja -DBASALT_MODELS=mistral5 -DBASALT_BOLT=ON
+cmake --build build-bolt --target basalt-bench bolt-instrument
+bin/basalt-bench --engine bin/basalt-instrument --model PACK -t conv,struct,prose
+cmake --build build-bolt --target bolt-optimize
+bin/basalt-bench --engine bin/basalt-bolt --model PACK -t conv,struct,prose
+```
+
+要把三者合用，在第一次 PGO 配置时加上 `-DBASALT_HOST_TUNE=znver5 -DBASALT_BOLT=ON`。`USE` 构建之后，
+从 `bolt-instrument` 构建开始跑 BOLT 步骤，把 `build-bolt` 换成 `build-pgo`。
+
 ## 只构建部分模型
 
-`-DBASALT_MODELS=<ids>` 是架构 id 的分号列表，或 `all`——默认值，构建所有模型、含之后新增的。
-被排除的模型完全不编译：其 C++ 与 CUDA 源码、内核与测试都跳过——DeepSeek 占掉构建时间的大头。
+`-DBASALT_MODELS=<ids>` 取架构 id 的分号列表或 `all`（默认）。`all` 自动包含新模型、
+跳过已弃用的架构。只有选中的适配器被注册。它们可以共享库。
+
+Qwen3.6-35B-A3B 已弃用。运行已有的包请用 [Qwen4-35B-A3B](models/qwen4-35b-a3b.md)、
+或显式包含 `qwen35moe`。Qwen3.6-27B 与 Qwen3.8-27B 在默认构建里都仍用 `qwen35`。
 
 | 模型 | Id |
 | --- | --- |
 | Qwen3.8-Flash-Next、Qwen4-35B-A3B | `qwen4exp` |
 | DeepSeek-V4.1-Flash | `deepseek41` |
 | Qwen3.8-27B | `qwen35` |
-| Qwen3.6-35B-A3B | `qwen35moe` |
+| Qwen3.6-35B-A3B（已弃用） | `qwen35moe` |
 | Hy4-flash | `hy4flash` |
 | Inkling 2 Mini | `inkling2` |
 | ERNIE-5.5-Flash | `ernie55` |
@@ -97,7 +143,8 @@ cmake --build build
 ```sh
 cmake -S . -B build -DBASALT_MODELS=qwen4exp                  # 仅 Flash-Next 与 Qwen4-35B-A3B
 cmake -S . -B build -DBASALT_MODELS=deepseek41                # 仅 DeepSeek
-cmake -S . -B build -DBASALT_MODELS=qwen35                    # 仅 27B
+cmake -S . -B build -DBASALT_MODELS=qwen35                    # 稠密 27B 模型
+cmake -S . -B build -DBASALT_MODELS=qwen35moe                 # 仅 Qwen3.6-35B-A3B
 cmake -S . -B build -DBASALT_MODELS=hy4flash                  # 仅 Hy4-flash
 cmake -S . -B build -DBASALT_MODELS=inkling2                  # 仅 Inkling 2 Mini
 cmake -S . -B build -DBASALT_MODELS=ernie55                   # 仅 ERNIE-5.5-Flash
@@ -108,8 +155,8 @@ cmake -S . -B build "-DBASALT_MODELS=qwen4exp;deepseek41"     # 列表；分号�
 
 未知 id 或空值会停下配置并列出有效 id。被排除模型的包在加载时失败，报错形如
 `architecture is 'deepseek41', a Basalt model this build left out (built with BASALT_MODELS=qwen4exp); rebuild with cmake
--DBASALT_MODELS="qwen4exp;deepseek41;qwen35" to load it`。该值保存在构建目录的缓存里：要改再传一次该选项
-（`-DBASALT_MODELS=all` 回到全部模型）。
+-DBASALT_MODELS="qwen4exp;deepseek41" to load it`。该值保存在构建目录的缓存里：要改再传一次该选项
+（`-DBASALT_MODELS=all` 回到默认模型）。
 
 ## 测试
 

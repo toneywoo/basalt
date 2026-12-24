@@ -1,6 +1,9 @@
 # 模型
 
-> 译自 [docs/models/index.md](../../docs/models/index.md)｜基线 commit `c9873e392`（2026-12-22 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/index.md](../../docs/models/index.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+
+**Qwen3.6-35B-A3B 已弃用。** 默认构建包含它的后继 [Qwen4-35B-A3B](qwen4-35b-a3b.md)。
+要运行已有的 Qwen3.6-35B-A3B 包，用 `-DBASALT_MODELS=qwen35moe` [从源码构建](../building.md#只构建部分模型)。
 
 一个模型就是一个 `.basalt` 文件，混合专家或稠密。服务器从文件读取架构，并选定聊天格式、工具语法与思考开关。多个模型可以共享一个地址（[路由](../configuration/models.md)）。[models.json](../../docs/models/models.json) 为程序列出同样的模型。带包的条目在 `packs` 里列出发布在 `pack` 处的包的文件名（每种量化一个、最小的在前）、并有 `recommend`、给写配置的程序的推荐默认值：`kv` 是按顺序尝试的 `--kv` 值，`context` 是指南的设置所用的 `--max-context`（绝不超过 `maxContext`；放得下更少的卡取更少的）。条目还可以点名 `successor`、替换它的那个更新模型；推荐模型的工具在 successor 可运行时优先选 successor。各模型支持情况：
 
