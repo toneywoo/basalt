@@ -1,6 +1,6 @@
 # 加入模型
 
-> 译自 [docs/architecture/adding-a-model.md](../../docs/architecture/adding-a-model.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/architecture/adding-a-model.md](../../docs/architecture/adding-a-model.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 模型住在 `src/models/<arch>/` 与 `include/basalt/models/<arch>/`。共享代码从不点名它（`tools/check_model_layering.sh` 检查这一点）。
 
@@ -58,9 +58,10 @@ core::KvFloorShape kv_floor_shape(/* pack, flags, card */);
 
 `src/models/registry_table.cpp` 是受支持模型的唯一直列清单，`src/program/model_registry.cpp` 对着它匹配一个包并读它的量化。包的显示名在何处都不被读。表放在 `src/models/` 之下是因为共享代码不得点名模型；它只是数据，无论构建有没有某个模型都列出每个模型，所以只构建一个模型的构建也用同样的方式读另一个的包。一个新模型需要：
 
-- 表里的一行：模型名（按社区行的写法）、它的架构（`general.architecture`，以及转换过的包保留源文件的拼法时的第二种拼法）、其 `gguf_kv` 的键前缀，以及形状指纹（层数、宽度与被路由专家数，没有则为 `0`），从发布版取得、由其适配器与加载器检查。一个架构的两个模型靠形状区分。匹配不到任何一行的包是 "Unknown"：什么都不猜。
-- 模型不接受 int8 时社区行传的 KV 格式，若有的话，写在同一行。
-- 量化什么都不写。它从包的张量格式读取：`experts.layout` 里字节最多的被路由专家 gate/up 类型，否则字节最多的量化稠密类型。新张量类型只有在其 ggml 名与格式的写法不同时才需要在 `format_label` 里给它一个标签。
+- 表里的一行：社区名、架构（`general.architecture` 与可选的第二种拼法）、`gguf_kv` 前缀，以及形状指纹（层数、宽度与被路由专家数，没有则为 `0`）。用适配器与加载器检查的尺寸。匹配不到任何一行的包是 "Unknown"。
+- 若多个发布版共享那些尺寸，把更具体的条目放在前面、并给它一个来自包 `hf_config` 的附加整数维度。Hy4.1-flash 用 logit 校正的秩。用同样的骨干形状测试具体条目与回退条目两者。
+- 模型不接受 int8 或把它标为实验性时社区行传的 KV 格式，若有的话，写在同一行。
+- 量化什么都不写。它从包的张量格式读取：`experts.layout` 里字节最多的被路由专家 gate/up 类型，否则字节最多的量化稠密类型。按层混合专家类型的转换器把主类型记在 `meta.quantized_from.expert_variant`、标签把它们全列出来（`Q6_K-Q5_K`）。新张量类型只有在其 ggml 名与格式的写法不同时才需要在 `format_label` 里给它一个标签。
 - `tests/program/model_registry_test.cpp` 里的一个测试条目（形状，以及任何新量化规则的一个用例）。
 - `tools/check_benchmarks.py` 的 `MODELS` 里的名字，以及 [models.json](../../docs/models/models.json) 里的名字；两者之一与表不同时 `tools/test_model_registry.py` 与 `tools/test_model_metadata.py` 失败。
 

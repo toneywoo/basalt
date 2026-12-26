@@ -1,6 +1,6 @@
 # Inkling 2 Mini
 
-> 译自 [docs/models/inkling2.md](../../docs/models/inkling2.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/inkling2.md](../../docs/models/inkling2.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Thinking Machines Lab 的 Inkling 2 Mini（Apache-2.0）。运行命令与任何模型相同：`basalt serve PACK`。它与其他模型支持的对比：[模型](index.md)。舍入与质量：[精度](../precision/inkling2.md)。
 
@@ -86,8 +86,8 @@ Thinking Machines Lab 的 Inkling 2 Mini（Apache-2.0）。运行命令与任何
 
 ## 草稿
 
-包内有 DSpark 草稿器时开启。一遍块草稿至多七个 token：三个稠密层，跑在 anchor 与七个掩码行上，读由目标第 5、23、41 次访问及其最终状态制成的 key 与 value，然后是一个经其行 2 位副本筛选、跑在目标 head 上的循环 Markov head。草稿策略按每毫秒期望 token 数挑每个窗口（`include/basalt/spec/draft_policy.hpp`）。`--spec N` 限制窗口（默认 8：最后被接受的 token 加块）；`--spec 1` 关闭。目标检查每个草稿：输出是普通解码的。
-当策略预计来自上下文早先至少 3 token 重复的复制草稿比块更多时，窗口也接受它：一个 2,405-token 的复制提示词解码快 13 %。该模型不接受 `--suffix-draft` 参数，故阈值保持 3。
+包内有 DSpark 草稿器时开启。一遍块草稿至多七个 token：三个稠密层，跑在 anchor 与七个掩码行上，读由目标第 5、23、41 次访问及其最终状态制成的 key 与 value，然后是一个经其行 2 位副本筛选、跑在目标 head 上的循环 Markov head。草稿策略按每毫秒期望 token 数挑每个窗口（`include/basalt/spec/draft_policy.hpp`）。`--spec N` 限制窗口（默认 16；`--suffix-draft 0` 时为 8，即最后被接受的 token 加块）；`--spec 1` 关闭。目标检查每个草稿：输出是普通解码的。
+当策略预计来自上下文早先至少 `--suffix-draft` token（默认 3）重复的复制草稿比块更多时，窗口也接受它：一个 2,405-token 的复制提示词解码快 13 %。
 
 ## 并行槽
 
@@ -102,7 +102,7 @@ Thinking Machines Lab 的 Inkling 2 Mini（Apache-2.0）。运行命令与任何
 - **模板：** 发布版的 Jinja 模板，带 `<|message_*|>` 角色与内容块。
 - **思考：** 模板把一个档位写进 system 消息：`reasoning_effort` `none`（0）、`minimal`（0.1）、`low`（0.2）、`medium`（0.7）、`high`（0.9，模板默认）、`xhigh` 与 `max`（0.99），或 1 至 100 的数作为百分之一（至多 0.99）。没有硬开关：`none` 时模型仍写一个短思考块（几百 token），故 `max_tokens` 要留余地。实用下限：短回答用 1,024 token，评估回答质量时用 2,048；512 token 的上限可能在回答完成前以 `length` 收场。若发生，调高 `max_tokens` 或显式设 `reasoning_budget_tokens` / `answer-room`；预留的回答空间有帮助但不保证回答完整。
 - **结构化输出：** JSON schema 或 `json_object` 下模型先按其档位思考，文法只约束回答块；回答不可能在其值完整前结束。`none` 时它立即回答。
-- **工具：** 模型写 `<|content_invoke_tool_json|>{"name": ..., "args": {...}}`；支持每轮多个调用。服务器也读模型漂移成的形式：头部无名字的调用、或根本没有头部（名字在其 JSON 里）的调用、写在未闭合或被截断块之后的调用，以及写成 XML 的调用（`<invoke name="..."><parameter name="...">...</parameter></invoke>`，裸的或在 `<tool_call><function_calls>` 内，带或不带 `string="true"`，或同样参数在 `<functions.name>` 下）、或持有名字与参数的 JSON 对象（`{"name": "...", "arguments" | "args": {...}}`，裸的或在 `<tool_call>` 内），当其指名请求的某个工具时。代码中引用的标签、或未指名请求任何工具的标签保持为文本。被 `max_tokens` 截断的调用不是调用（finish 为 `length`），但其已流式的参数被闭合成合法 JSON。
+- **工具：** 模型写 `<|content_invoke_tool_json|>{"name": ..., "args": {...}}`；支持每轮多个调用。服务器也读模型漂移成的形式：头部无名字的调用、或根本没有头部（名字在其 JSON 里）的调用、写在未闭合或被截断块之后的调用，以及写成 XML 的调用（`<invoke name="..."><parameter name="...">...</parameter></invoke>`，裸的或在 `<tool_call><function_calls>` 内，带或不带 `string="true"`，或同样参数在 `<functions.name>` 下）、或持有名字与参数的 JSON 对象（`{"name": "...", "arguments" | "args": {...}}`，裸的或在 `<tool_call>` 内），当其指名请求的某个工具时。代码中引用的标签、或未指名请求任何工具的标签保持为文本。被 `max_tokens` 截断的调用不是调用（finish 为 `length`），其已流式的参数保持打开。
 
 ## 限制
 

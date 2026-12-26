@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B
 
-> 译自 [docs/models/qwen4-35b-a3b.md](../../docs/models/qwen4-35b-a3b.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/qwen4-35b-a3b.md](../../docs/models/qwen4-35b-a3b.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Qwen 的首个 Qwen4 发布，Qwen4-Exp 架构（`qwen4exp`，[Flash-Next](qwen38-flash-next.md) 所用的那个）按其自身宽度。在一块 Blackwell GPU 上运行，命令与任何模型相同：`basalt serve PACK`。它与其他模型支持的对比：[模型](index.md)。舍入与质量：[精度](../precision/qwen4-35b-a3b.md)。
 
@@ -62,7 +62,7 @@ serve 前端已经接受客户端的档位拼写 `none` 与 `disabled`（off）�
 图像需要 `--vision dynamic`（`basalt serve` 启动时视觉为关）。每张图占 64 至 16,384 个合并 token
 （处理器的 `longest_edge` 为 16,777,216 像素）。编码器在请求之间释放其工作区。
 
-- [张量模式](../configuration/gpus.md#张量模式)中两块卡都保留其专家权重。编码器为每张图在第二卡上分配空闲显存。若最大的图像在启动时放不下，更大的图像被缩到放得下的尺寸，一条警告以合并 token 与方形像素给出该上限。调低 `--max-running` 或 `--max-context` 可按全尺寸读取它们。该上限每次启动设定一次、不适用于视频。
+- [张量模式](../configuration/gpus.md#张量模式)中两块卡都保留其专家权重。编码器为每张图在第二卡上分配空闲显存。视觉权重与所请求画布并排放得下时留在卡上。空间吃紧且主机权重页锁定时，它也可以一次加载两层，在当前层运行时拷贝下一层。这给像素留出更多余地。更大的画布可能花更长的时间编码、并多出更多提示词 token。若最大的图像在启动时放不下，更大的图像被缩到放得下的尺寸，一条警告以合并 token 与方形像素给出该上限。调低 `--max-running` 或 `--max-context` 可按全尺寸读取它们。该上限每次启动设定一次、不适用于视频。
 - 其余情况编码器借主卡上的专家缓存槽。它可回收富余的 KV 兜底，同时保住驻留 token 与活动解码窗口。层拆分上它在窗口读取前归还那些槽，图片的行跨两卡。
 
 视频默认全部帧至多 12,288 个合并 token（视频处理器自带的预算），每秒采样 2 帧；`--video-max-tokens` 设定另一预算，至多 262,144。Qwen 的长视频设置（`longest_edge` 469,762,048，约 22.4 万视频 token）即 `--video-max-tokens 229376` 加一个兜住它的上下文。

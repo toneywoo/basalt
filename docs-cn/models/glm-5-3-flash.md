@@ -1,6 +1,6 @@
 # GLM-5.3-Flash
 
-> 译自 [docs/models/glm-5-3-flash.md](../../docs/models/glm-5-3-flash.md)｜基线 commit `8d0e110fe`（2026-12-17 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/glm-5-3-flash.md](../../docs/models/glm-5-3-flash.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 架构 id `glm5next`，文件架构 `glm5-next`。一个 `.basalt` 文件：45 个模型块加包自带的 next-n 草稿器作为最后一块，KDA（线性注意力）块之间夹稀疏 MLA 块，每层 288 个被路由专家外加一个共享专家，四条流上的 mHC hyper-connections。它与其他模型支持的对比：[模型](index.md)。
 
@@ -18,7 +18,7 @@ python3 tools/convert/convert.py --gguf GLM-5.3-Flash-UD-IQ1_S-00001-of-0000N.gg
 python3 tools/convert/glm5next_tiny_pack.py
 ```
 
-包保留源 GGUF 的 `general.architecture`，即 `glm5-next`，而那是 `basalt-bench` 查找模型自带夹具所用的名字：它们在 `data/bench/glm5-next`，不在构建 id 之下。
+包在它的 `gguf_kv` 里保留源 GGUF 的 `general.architecture`，即 `glm5-next`。`basalt-bench` 按引擎的名字查找模型自带的夹具，所以它们在 `data/bench/glm5next`。
 
 几何：隐藏 4,096；词表 154,880；每层 288 专家、8 被路由外加一个 2,048 宽的共享；索引器 32 个 128 的单元、池为 4、top-2,048；mHC 4 流、20 步 Sinkhorn；SwiGLU clamp 10；前三块稠密。稠密部分 1,282 个张量、5.88 GiB（加载行的 6,021 MiB），留在卡上；被路由专家 78.0 GiB（每个约 6 MiB）、住在 RAM，卡默认持有每层 288 中 26 个的副本（7.04 GiB）。
 
@@ -154,4 +154,4 @@ CPU 池的份额是层级的第二条链路、不是泄漏：`bus_count` 把卡�
 
 ## 未实测
 
-`gpu-mode split`；空闲休眠与唤醒；`--kv` 其他值；图片；提示词跳过。带 `K` 的 `--logprobs` 被拒绝：会话为困惑度门读窗口的行（`copy_logits`）但不实现 `row_logprobs`，故索要 `K` 的请求得到"该模型不保留 logits"。
+该模型没有 `gpu-mode split`、空闲休眠、`--kv`、图片或提示词跳过。带 `K` 的 `--logprobs` 被拒绝：会话为困惑度门读窗口的行（`copy_logits`）但不实现 `row_logprobs`，故索要 `K` 的请求得到"该模型不保留 logits"。

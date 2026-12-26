@@ -1,6 +1,6 @@
 # Inkling 2 Mini 精度
 
-> 译自 [docs/precision/inkling2.md](../../docs/precision/inkling2.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/inkling2.md](../../docs/precision/inkling2.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Inkling 2 Mini 在哪里舍入以及它的输出如何比较。指南：[Inkling 2 Mini](../models/inkling2.md)。
 方法：[质量套件](quality-suite.md)（首选）。本页上的 KLD、PPL 与 top-1 数字是用 [wikitext KLD](quality.md#wikitext-kld) 测的。
@@ -138,9 +138,17 @@ PPL 7.0714。transformers 的实现在 CPU 上与它一致（块 0 与 1：KLD 0
 | MX8 包、100 块、`--kv nvfp4`、钉住 `--expert-cache 900`（RTX 5070、250 W；52.4% 显存命中） | 0.00673 | 96.30% | 7.0823（基 7.0633） |
 | MX8 包、100 块、T 1、基经 llama.cpp b12777 重建（RTX 5090、600 W） | 0.00285 | 97.65% | 7.0734（基 7.0617） |
 | GSQ-RCO IQ3_S 包（ISTA-DASLab 的 GGUF、经 `tools/convert/inkling2_gguf.py` 转换）、同样的运行 | 0.04001 | 91.84% | 7.2764（基 7.0617） |
+| Unsloth UD-IQ2_XXS 包（经 `tools/convert/inkling2_gguf.py` 转换、7 层在 IQ2 gate/up 旁带一个 NVFP4 down）、100 块、T 1、180 W 的 RTX 5060 Ti 16 GB、整个模型在卡上 | 0.08522 | 87.84% | 7.5237（基 7.0633） |
+| 同一 GGUF 经 llama.cpp `llama-perplexity`、同样的基与块 | 0.08596 | 87.89% | 7.5386（基 7.0633） |
 
 GSQ-RCO 包原样保留 ISTA-DASLab 的 IQ1_S 到 IQ3_S gate/up 与 Q2_0/IQ4_NL down 专家、所以它的代价是
 量化自身的：它是给发布包放不下的卡的选装包、不是默认。
+
+UD-IQ2_XXS 包同样是选装：Unsloth 的 IQ1_S/IQ2_XXS/IQ2_XS/IQ2_S gate/up 与 Q2_0/NVFP4 down 专家按存储
+保留，每个专家的 `.scale` 折进它的 gate/up 块规模、并在 NVFP4 down 旁把 down 的规模放进 blob 的 FP32
+尾部（没有第二次量化）。它带 DSpark 起草器 9.84 GiB、整模型放得进一块 16 GB 卡。对着同一文件上的
+llama.cpp 它得分同样的 KLD（0.0852 对 0.0860）；把那 7 个 NVFP4 down 改写为 IQ4_NL 反而得 0.0859，
+所以按存储运行它们没有代价。
 
 哪些 RAM 专家有卡副本改变它们的算术（卡的 q8_1 激活对 CPU 的 Q8_0）、所以
 放置是结果的一部分。副本按每 token 查找数排名、`--max-context 8192` 下 `--vram-reserve-mib 300`（1,049 个专家计划进 RAM、250 个拷回卡、90.17% 的

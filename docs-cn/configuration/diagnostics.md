@@ -1,6 +1,6 @@
 # 诊断与测量参数
 
-> 译自 [docs/configuration/diagnostics.md](../../docs/configuration/diagnostics.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/diagnostics.md](../../docs/configuration/diagnostics.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 用于测量、调试与测试引擎的参数。全部默认关闭，且不是配置项。
 二进制：**CLI** = `bin/basalt` 单次运行（`--tokens IDS`）、**serve** = `--serve` 引擎、**bench** = `basalt-bench`。
@@ -65,6 +65,8 @@ PYTHONMALLOC=debug PYTHONTRACEMALLOC=5 python -m serve.server --engine-bin bin/b
 
 在 Qwen4 请求解码循环上，`--decode-timing` 打印 `basalt decode timing` 与 `basalt decode host`。
 前者概括验证、提交/产出与草稿；后者在循环计时标记处拆出主机阶段。没有 `--profile` 时 `profile read` 与 `draft prof read` 标记意义不大。自适应拷贝工作线程的时间与循环重叠。Swap MiB 统计提交到运行层的设备（含从对等卡提升）的专家拷贝数与转回 RAM 的淘汰数，不含对等缓存的补员。批量槽的报告使用共享的验证计时，以及槽活动期间的引擎自适应总量。这些可能包含别的槽的工作，不得跨槽求和。
+
+一个解码中的槽为它的 KV 腾空间而把空闲对话移出显存时，它的计时报告也给出已完成停靠的次数与总墙钟时间。该时间包含任何重叠的工作、并且已经是请求槽的已用解码时间的一部分。提示词准入期间的停靠与被拒绝的移动除外。
 
 每个请求通道还在它的 `prompt` 行之前打印 `basalt serve: to the first token`：从引擎接手请求到它
 写下第一个 token 的时间，来自请求自己的循环或它移入的批量槽。各阶段加总即总数：`wait`（上一个请求留下的一次保存）、`match`（前缀匹配）、`ram`（RAM 守护）、`disk`（一个已存储对话的读取）、`park`（为腾空间停放的当前与空闲对话）、`restore`（一个槽的、驻留的或带检查点的对话被挂载）、`kv`（提示词的 KV 空间）、`read`（提示词分块与图片，含在一个分块旁边运行的槽窗口）、`slots`（分块之间的槽窗口）、`windows`（提示词尾部按解码窗口读取，括号里是它们的数量）、`commit`、`checkpoint`、`prompt end`（提示词缓冲被交还）与 `other`；随后是 `decode setup` 与 `first window`。等待空间或让位的请求开启一个新通道；服务器的队列不计入。
@@ -148,10 +150,10 @@ PYTHONMALLOC=debug PYTHONTRACEMALLOC=5 python -m serve.server --engine-bin bin/b
 | `--set "FLAG VALUE"` | | 替换或添加引擎参数（可重复）。 |
 | `--engine PATH`、`--fixtures DIR` | bench 旁的 `basalt`、`data/bench` | 二进制与夹具。 |
 | `-o md` 或 `json` | md | 输出格式。 |
-| `--power-label W` | 从 GPU 读取 | 要打印的功耗上限。 |
+| `--power-label W` | 从 GPU 读取 | 要打印的功耗上限。带 `--community` 时，[集成 GPU](../arm64.md)要提供以瓦计的系统上限。离散卡要求 NVML 读到的上限。 |
 | `--logs DIR`、`--no-windows`、`--print-command` | | 日志、窗口统计、命令打印。 |
 | `--hardware` | | 测量 CPU、RAM 与每块 GPU 的链路，然后退出。 |
-| `--community`、`--submitter NAME`、`--community-dir DIR` | | | 社区预设及其行，行内点名模型（[社区跑分](../community.md)）。 |
+| `--community`、`--submitter NAME`、`--notes TEXT`、`--community-dir DIR` | | | 社区预设及其行，行内点名模型（[社区跑分](../community.md)）。 |
 
 `basalt-device`（构建目录，或解包发布版的 `bin/`）：`--max-context N`、`--list-devices`、`--link-rates`、`--integrated`、`--selftest`。
 

@@ -1,6 +1,6 @@
 # 采样与思考
 
-> 译自 [docs/configuration/sampling.md](../../docs/configuration/sampling.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/sampling.md](../../docs/configuration/sampling.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 请求的采样字段优先。请求省略的字段依次取：同名的服务器选项、模型文件的 `sampling` 默认值、引擎的默认值。贪心请求（`temperature` 为 0）不受这些默认值影响，只受自己的影响。`/props` 报告实际生效的值。越界的值是 400 并点名该字段。
 
@@ -30,10 +30,10 @@
 
 另读：`max_tokens` / `max_completion_tokens`（`0` 或 `-1` = 上下文余量）、`stop`、`reasoning_effort`、`enable_thinking`、`reasoning_budget_tokens`（`0` = 无思考预算）。Anthropic 的 `thinking.budget_tokens` 是同一预算。
 
-llama.cpp 客户端也可用：`POST /tokenize`（`content`、`parse_special`）与 `/detokenize`（`tokens`）使用模型的分词器；`/props` 为该模型报告 `chat_template_caps`（工具调用、并行调用、推理档位、system 角色、保留推理）；`chat_template_kwargs.preserve_reasoning` 把先前轮次的思考保留在提示词里；chat 端点读 `reasoning_budget`：`0` 关思考，`-1` 在最高档不设上限，N > 0 是其所指档位的 N-token 预算（low 至多 2048、medium 至多 8192、其余 high；DeepSeek 把 medium 渲染为 high、75 对 100；Hy4-flash 把 low 与 medium 渲染为 high）。字段冲突时，任一者的"关"优先，其次 `chat_template_kwargs.reasoning_effort`，再 `reasoning_effort`，再 `reasoning_budget` 隐含的档位，最后是条目的 `reasoning-effort`（未设：模板默认）。token 上限方面，`reasoning_budget_tokens` 优先于 `thinking_budget_tokens`，再 `reasoning_budget`，再 `thinking.budget_tokens`。
+llama.cpp 客户端也可用：`POST /tokenize`（`content`、`parse_special`）与 `/detokenize`（`tokens`）使用模型的分词器；`/props` 为该模型报告 `chat_template_caps`（工具调用、并行调用、推理档位、system 角色、保留推理、推理档位层级、推理档位被拒）；`chat_template_kwargs.preserve_reasoning` 把先前轮次的思考保留在提示词里；chat 端点读 `reasoning_budget`：`0` 关思考，`-1` 在最高档不设上限，N > 0 是其所指档位的 N-token 预算（low 至多 2048、medium 至多 8192、其余 high；DeepSeek 把 medium 渲染为 high、75 对 100；Hy4-flash 把 low 与 medium 渲染为 high）。字段冲突时，任一者的"关"优先，其次 `chat_template_kwargs.reasoning_effort`，再 `reasoning_effort`，再 `reasoning_budget` 隐含的档位，最后是条目的 `reasoning-effort`（未设：模板默认）。token 上限方面，`reasoning_budget_tokens` 优先于 `thinking_budget_tokens`，再 `reasoning_budget`，再 `thinking.budget_tokens`。
 `chat_template_kwargs.terse`（Qwen4）把 Qwen Sharp 简短块追加到最后一条居前的客户端系统消息上（没有居前的系统消息时，作为 effort/工具轮之后的它自己的系统轮）；默认关，`true` 表示要它。服务器的 `terse` 选项（配置 `"terse": true`、`--terse`）使未设 `terse` 开关的请求默认为它。打开它、或在对话中改变它，都会改变第一条系统轮，因此存下的对话或其检查点会失配一次、提示词被重读。
 
-服务器自己关闭思考时，usage 在 `reasoning_wrap_up` 里说明原因：`budget`（到达 token 预算）或 `loop`（重复的 token 或代码块）。它在 chat 端点位于 `usage.completion_tokens_details`、在 `/v1/responses` 位于 `usage.output_tokens_details`、在 Messages 端点位于 `usage`，思考自行结束时缺席。它不给回复添加任何文本。
+`reasoning_wrap_up` 报告一个回复里第一次的预算或循环停止：`budget` 为 token 预算、`loop` 为重复的 token、代码块上限、或在服务器关闭之后思考又被打开。它在 chat 端点位于 `usage.completion_tokens_details`、在 `/v1/responses` 位于 `usage.output_tokens_details`、在 Messages 端点位于 `usage`。两种停止都没发生时它缺席，且它不给回复添加任何文本。
 
 最后一条消息是助手自己的文本（无工具调用）、思考关着的对话是一次 prefill：回复从那段文本继续，像 llama.cpp 的服务器与 Anthropic 的 Messages API 续它一样。思考开着、或在思考关着仍打开一个短思考块的模板上，这样一个消息保持一个已结束的轮，回复在它之后开始。
 

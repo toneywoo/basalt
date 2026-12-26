@@ -1,13 +1,16 @@
 # Hy4-flash 精度
 
-> 译自 [docs/precision/hy4-flash.md](../../docs/precision/hy4-flash.md)｜基线 commit `be8125f3b`｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/hy4-flash.md](../../docs/precision/hy4-flash.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Hy4-flash 在哪里舍入以及它的输出如何比较。指南：[Hy4-flash](../models/hy4-flash.md)。
 方法：[质量套件](quality-suite.md)（首选）。本页上的 KLD、PPL 与 top-1 数字是用 [wikitext KLD](quality.md#wikitext-kld) 测的。
+Hy4.1-flash 有[它自己的页](hy41-flash.md)。
 
 ## 摘要
 
 - **对 BF16：** 发布的包打分平均 KLD 0.209、top-1 86.14%（[下文](#对-bf16-参考)）。
+- **STQ-Trellis 包：** 社区 `4.000 bpw` v2 包带 FP16 KV 对 BF16 打分平均 KLD 0.1601、top-1 87.82%
+  （[下文](#stq-trellis-pair1-v8-包)）。
 - **放置决定舍入。** GPU 专家与 CPU 专家舍入激活的方式不同，所以不同的层级尺寸
   可以改变文本。层级钉住时，固定提示词精确重复。
 - **草稿不改变输出。** 层级钉住时，带草稿的解码给出普通解码的 token。
@@ -37,11 +40,12 @@ down 0.018）。
 | 阶段 | 格式 | 算术 |
 | --- | --- | --- |
 | 被路由专家 | NVFP4 | GPU 上 q8_1 激活、CPU 上 Q8_0；256+ 行且全部层专家在 GPU 上的提示词分块在 FP4 块规模张量核上运行两项 FP4 激活（fp16 SwiGLU 与 down 中间量、钳制 SwiGLU 限 10、fp32 累加）；更短的分块与部分 GPU 的层回退到 MMQ（int8 mma） |
+| 被路由专家（STQ `PAIR1` v8 包） | STQ `PAIR1`、每专家按它自己的码率 | 解码：卡与副卡上的 `exl3_expert_grouped_v8` 分组 kernel、fp32 求和、钳制 SwiGLU 限 10；提示词：24 行或更少的专家在压缩 blob 上融合运行、更大的反量化到 FP16 跑 gate/up GEMM、钳制 SwiGLU 与 down GEMM（fp16 激活、fp32 求和）；RAM 专家在 CPU 上跑 `q15` Hadamard-128 整数 STQ kernel（在标量、AVX2、AVX-VNNI 与 AVX-512 间逐位精确） |
 | Q8_0 投影 | Q8_0（2D 稠密投影就地重打包为 `q8_planes`） | 解码：`q8_1` 激活（`native_q8_planes_mmvq` / 配对的 `native_q8_planes_mmvq_segments`、所有窗口宽度上同一 fp32 块链次序）；提示词：`prefill::q8` int8 张量核（fp32 激活块规模、转置进暂存的 fp16 权重规模、fp32 累加；融合的 `mul_sigmoid_q8_planes` / `swiglu_q8_planes`）；3D 按 head 的 `attn_k_b` / `attn_v_b` 留在 Q8_0 MMQ（提示词）与 `q8_0_heads_gemv`（解码） |
 | 输出 head | Q8_0 | q8_1 激活、fp32 logits |
 | Engram 行 | E4M3 | 解码为 fp32；按 head 的范数与其后的一切在 fp32 中、每个范数带 FP32 的机器 epsilon（[下文](#engram-门的-epsilon)） |
 | 范数、路由器、hyper-connection | F32 | fp32 |
-| 稀疏层的行 | fp16（`--kv fp8`：FP8 行、[下文](#注意力缓存)） | 解码：fp32 分数、softmax 与累加；提示词：fp16 张量核、fp32 累加 |
+| 稀疏层的行 | fp16 或[打包行](#注意力缓存) | 解码：fp32 分数、softmax 与累加；提示词：fp16 张量核、fp32 累加 |
 | 窗口层的环 | fp16 | 如稀疏层的行 |
 | 索引器池化键 | fp16 | 提示词在张量核上以 query 的两个 fp16 半部分为它们打分 |
 
@@ -52,6 +56,13 @@ down 0.018）。
 - **`--kv fp16`（默认）：** 行按 fp16，如 Basalt 其他模型保留它们的、如 llama.cpp 的 BF16 参考运行保留
   它的缓存。值放得进 fp16 且有余地：潜变量至多 sqrt(512) x 0.652 = 14.8、rope 值至多 89、跨
   全部 42 层的权重，而 fp16 比 BF16 多 3 个尾数位。
+- **`--kv int8`（实验性）** 存 512 个有符号字节、16 个 FP32 规模（每 32 值一个）与
+  64 个 BF16 旋转值。每个稀疏行占 704 字节。
+- **`--kv nvfp4`（实验性）** 把 512 个 E2M1 值打包进 256 字节、偶数索引在低 nibble，
+  随后 32 个 E4M3 规模（每 16 值一个）与 64 个 BF16 旋转值。每个稀疏行占 416 字节。
+  两种格式都直接编码算出的潜变量。它们让专家权重、FP16 窗口环与
+  FP16 池化键不变。DFly 把选中的行展宽到 FP16 供草稿注意力。它们对 BF16 的代价只在
+  [Hy4.1-flash](hy41-flash.md#缓存精度) 上测得。
 - **`--kv fp8`：** vLLM 的 `fp8_ds_mla` 行、稀疏层 656 字节。字节 0 到 511 是 512 个潜变量
   值的 E4M3 码、先舍入为 BF16；字节 512 到 527 四个 fp32 规模、每 128 值一个、各为
   `2^ceil(log2(max(amax / 448, 1e-4)))`；字节 528 到 655 是 BF16 的 64 个 roped 值。一个码是 `E4M3(v / scale)`、舍入到最近
@@ -78,7 +89,7 @@ down 0.018）。
 
 ## 提示词路径
 
-提示词分块经 `prefill::q8`（`q8_planes` 权重上的 int8 张量核、带 fp32 激活块规模、即时转置进提示词暂存的 fp16 权重规模、fp32 累加、分段多矩阵启动，与 0-ULP 融合的 `mul_sigmoid_q8_planes` / `swiglu_q8_planes`）运行 2D 稠密 Q8_0 投影、经 Q8_0 MMQ 运行 3D 按 head 的 `attn_k_b` / `attn_v_b`、注意力在 fp16 张量核上；256 行或更多的 NVFP4 被路由专家（全部层专家驻留在显存或提示词环中时）在 FP4 块规模张量核上以两个 FP4 激活项运行（`fp4::run(..., two=true)`、fp16 SwiGLU 与 down 中间量、钳制 SwiGLU 限 10）、而更短的分块与部分 GPU 的层留在 MMQ 上。对着 Q8_0 MMQ / `native_q8_0_mmvq` 基线在 100 块 wikitext KLD 门槛上配对（25,500 行、T 1、`hy4flash-bf16-base.kld`、GB10 100% 显存驻留）：`prefill::q8` + `q8_planes` 打分 KLD 均值 0.20792 对 0.21089（dKLD -0.00297、95% 10k 块自助 CI [-0.01033, +0.00491]）、top-1 86.17% 对 86.17%（+0.00 pp、CI [-0.33, +0.34]）、PPL 17.4190 对 17.5391（dNLL -0.00687、CI [-0.01814, +0.00398]）；三个 95% 区间都包含 0。更早，两项 FP4 被路由专家提示词路径在同一门槛上对 MMQ 配对打分 KLD 均值 0.21089 对 0.20460（dKLD +0.00629、CI [-0.00030, +0.01293]）、top-1 86.17% 对 86.22%（-0.05 pp、CI [-0.40, +0.28]）、PPL 17.5391 对 17.6184（dNLL -0.00451、CI [-0.01469, +0.00606]）。分块尺寸也移动舍入：4,500 行的提示词按一个分块读对 1,024 行的分块给出末行 KL 0.0032。
+提示词分块经 `prefill::q8`（`q8_planes` 权重上的 int8 张量核、带 fp32 激活块规模、即时转置进提示词暂存的 fp16 权重规模、fp32 累加、分段多矩阵启动，与 0-ULP 融合的 `mul_sigmoid_q8_planes` / `swiglu_q8_planes`）运行 2D 稠密 Q8_0 投影、经 Q8_0 MMQ 运行 3D 按 head 的 `attn_k_b` / `attn_v_b`、注意力在 fp16 张量核上；256 行或更多的 NVFP4 被路由专家（全部层专家驻留在显存或提示词环中时）在 FP4 块规模张量核上以两个 FP4 激活项运行（`fp4::run(..., two=true)`、fp16 SwiGLU 与 down 中间量、钳制 SwiGLU 限 10）、而更短的分块与部分 GPU 的层留在 MMQ 上。对着 Q8_0 MMQ / `native_q8_0_mmvq` 基线在 100 块 wikitext KLD 门槛上配对（25,500 行、T 1、`hy4flash-bf16-base.kld`、GB10 100% 显存驻留）：`prefill::q8` + `q8_planes` 打分 KLD 均值 0.20792 对 0.21089（dKLD -0.00297、95% 10k 块自助 CI [-0.01033, +0.00491]）、top-1 86.17% 对 86.17%（+0.00 pp、CI [-0.33, +0.34]）、PPL 17.4190 对 17.5391（dNLL -0.00687、CI [-0.01814, +0.00398]）；三个 95% 区间都包含 0。更早，两项 FP4 被路由专家提示词路径在同一门槛上对 MMQ 配对打分 KLD 均值 0.21089 对 0.20460（dKLD +0.00629、CI [-0.00030, +0.01293]）、top-1 86.17% 对 86.22%（-0.05 pp、CI [-0.40, +0.28]）、PPL 17.5391 对 17.6184（dNLL -0.00451、CI [-0.01469, +0.00606]）。分块尺寸也移动舍入：4,500 行的提示词按一个分块读对 1,024 行的分块给出末行 KL 0.0032。STQ `PAIR1` v8 包跑它们自己的提示词路径（[下文](#stq-trellis-pair1-v8-包)）。
 
 - **FP8 提示词注意力：** 带 `--kv fp8` 时，32-head 行的分块运行一个 16-warp kernel、算术类与
   其他分块 kernel 相同（fp16 q 与 p、fp32 累加与 softmax 统计）；它的行与那个 kernel 的只在
@@ -89,7 +100,7 @@ down 0.018）。
 
 ## 草稿
 
-`--spec` 一次验证至多 6 行（默认）。每个验证行等于普通解码的、含索引器的池化键，
+`--spec` 一次验证至多 8 行（默认；`--suffix-draft 0` 时 6）。每个验证行等于普通解码的、含索引器的池化键，
 它们由同样的原始行构成、无论哪个窗口完成一组。草稿器读目标的缓存而不写
 它们、并把它的块的行留在暂存里，所以一个被拒的块不留任何东西。层级钉住时，带草稿的输出是
 普通解码的 token 对一个 token。草稿器自己的舍入（Q8_0 与 Q4_0 投影、head 的 2 位筛、带 `--kv fp8` 的 FP8 块
@@ -118,6 +129,7 @@ head、有损路由标志）把它们自己的行互相比、不与上面的表�
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 25L-Q6_K / 16L-NVFP4 | 169.6 GiB | 100.0 GiB (107.2) | 0.13973 | 0.01590 | 2.4752 | 89.29% | 0.21104 |
 | 25L-Q5_K / 16L-Q4_K-Q5_K | 159.7 GiB | 91.0 GiB (98.2) | 0.14435 | 0.01673 | 2.4083 | 88.86% | 0.21779 |
+| [STQ-Trellis 4.000 bpw (`v2`, `--kv fp16`)](https://huggingface.co/florian862-art/Hy4-flash-STQ-Basalt) | 138.6 GiB | 69.6 GiB (79.6) | 0.16009 | 0.02198 | 2.5586 | 87.82% | - |
 | 官方 NVFP4（上） | 147.8 GiB | 77.8 GiB (85.4) | 0.209 | - | ~3.21 | 86.14% | - |
 | 25L-Q4_K / 16L-Q3_K | 139.7 GiB | 71.0 GiB (78.2) | 0.23735 | 0.03671 | 3.7949 | 85.08% | 0.32346 |
 
@@ -147,6 +159,40 @@ head 按 BF16 读 742 MB、按 Q8_0 读 394 MB；空间给专家层级（RTX 509
 
 在一个放置上 head 把平均 KLD 移动 +0.00001、top-1 移动 0.03 点（一行的 NLL 最大变化 0.077）。单是放置
 移动更多：带 BF16 head 的同样 50 块在 133 副本上打分 0.21549、对 130 的 0.21232。
+
+## STQ-Trellis (`PAIR1` v8) 包
+
+`Hy4-Flash-STQ-4.000bpw-v2.basalt`（138.59 GiB、69.55 GiB 被路由专家、79.58 GiB 活动 RAM + 显存、
+在 59.01 GiB 的 E4M3 Engram 之外经 NVMe 流式）以多域 Hessian 校准的 STQ-Trellis 编码（统一 4.000 bpw、
+激活误差补偿）直接从 `tencent/Hy4-flash` 的 BF16 权重量化全部 41 × 512 个被路由专家，
+Q8_0 / BF16 稠密主干、SigLIP2 视觉塔、E4M3 Engram 表与 DFly2 草稿器按发布保持。
+SHA-256 `f0ab6e8d9929df6c2cc9a32eea3d679359deb81abfd7ce0eeed274ddbfd53be8` *（被取代的 `v1` 归档在 tag `v1` 下）*。
+
+对着 BF16 wikitext 参考测（`hy4flash-bf16-base.kld`、100 块 / 25,500 行、T 1、双 16 GB Blackwell
+`split`、5,945 个显存槽、0% 磁盘溢出）。归档的 `v1`（`FullLDLQ`）包单列，因为它是在较早的构建上
+以 `--kv fp8` 测的：
+
+| 包（SHA-256 前缀） | KV | 平均 KLD | 中位 KLD | p99 KLD | Top-1 | PPL（BF16 基） |
+|---|---|---:|---:|---:|---:|---:|
+| `Hy4-Flash-STQ-4.000bpw-v2.basalt` (`f0ab6e8d`) | `fp16` | 0.1601 | 0.0220 | 2.559 | 87.82% | 19.83 (18.42) |
+| `Hy4-Flash-STQ-4.000bpw-FullLDLQ.basalt` (`661502de`, archived `v1`) | `fp8` | 0.1741 | 0.0241 | 2.870 | 87.05% | 19.66 (18.42) |
+
+`2ef87fe3c` 上一次单独的[配对运行](https://gist.github.com/florian862-art/6f240c897589c1d0ace0e97d772ef34c)把全部专家
+保持在两块 RTX PRO 6000 Blackwell 卡上、split 模式、FP16 KV、Engram 在 RAM。对着同一 BF16
+参考（100 个 WikiText 块、25,500 行、T 1），v2 对 NVFP4 把平均 KLD 降低 0.05127 ± 0.00605、top-1 一致
+提高 1.56 ± 0.25 百分点。困惑度从 17.36 升到 19.74（比 1.13687 ± 0.01171）。
+误差是按块的配对自助标准误。
+
+另外（不是 BF16 比较），一次 36 条对话的多域 teacher-forced 探测（`13,334` 条助手行、`--kv fp16`）
+给 `v2` 对 `25L-Q5_K / 16L-Q4_K-Q5_K` 混合包打分：平均 KLD `0.0135`（中位 `0.000047`）、top-1 `97.05%`、PPL
+比 `1.0098x`（归档 `v1`：平均 KLD `0.0155`、top-1 `96.85%`、PPL 比 `1.0120x`）。现场 `--vision dynamic`、并行工具
+调用（`2/2`）、连续批处理（`--max-running 2`）与 18.3K-token 的 needle-in-a-haystack 检查（`temp=0.0`）全部通过。
+提示词路径的算术：
+24 行或更少的专家在压缩 blob 上融合运行（fp32 激活、fp32 求和）；更大的专家反量化到
+FP16、以 FP16 跑 gate/up GEMM、钳制 SwiGLU（限 10）与 down GEMM、fp32 求和；一个 `peer` 分块可以
+为第二卡的副本以 FP16 取激活。双 16 GB Blackwell split 上的吞吐（`--kv fp16`、DFly2 开、
+5,945 个显存专家槽、0% 磁盘溢出）：`pp8192` `1,441` tok/s、`pp16384` `1,801` tok/s、解码 `conv / struct / prose`
+`52.0` / `95.9` / `51.9` tok/s（DFly2 接受率 `73.5%` / `98.2%` / `59.8%`）。
 
 ## 有损路由标志
 

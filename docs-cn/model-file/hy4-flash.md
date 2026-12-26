@@ -1,6 +1,21 @@
 # Hy4-flash 包
 
-> 译自 [docs/model-file/hy4-flash.md](../../docs/model-file/hy4-flash.md)｜基线 commit `be8125f3b`｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/model-file/hy4-flash.md](../../docs/model-file/hy4-flash.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+
+## Hy4.1-flash Q6_K 与 Q5_K 包
+
+从[腾讯 BF16](../models/hy41-flash.md#从-bf16-转换)转换以构建 `Hy4.1-flash-Q6_K-Q5_K.basalt`。标准包把每层的
+512 个被路由专家在层 17–33 存为 Q6_K、在层 1–16 与 34–41 存为 Q5_K。每个专家按此次序含 gate、up 与
+down 矩阵。每行持有整的 256 值块，Q6_K 为 210 字节、Q5_K 为 176 字节。没有按专家的规模尾部。三个
+1,536 × 1,536 矩阵每个 Q6_K 专家花 5,806,080 字节、每个 Q5_K 专家 4,866,048 字节、总计
+110,330,118,144 字节。布局为 gate/up 与 down 都记录类型 14（Q6_K）或 13（Q5_K）。稠密投影保持 Q8_0、
+head 在盘上保持 BF16、Engram 表用 E4M3。可选的 `dfly` 节持有原始的 BF16 DFly2.1 分片。
+
+`meta.quantized_from.expert_variant` 选择校验使用的舍入、独立于 `dense_variant`。没有这个字段的包有
+NVFP4 专家。`--nvfp4` 选项为 Hy4.1 保留那个专家格式。`--experts-q5k LAYERS` 点名其他 Q5_K 层、
+`--experts-q5k none` 把它们全部存为 Q6_K。两种格式都用 ggml 的参考舍入。Q5_K 覆盖每一层时
+`expert_variant` 为 `Q5_K`。否则它保持 `Q6_K`、由 `expert_q5k_layers` 列出那些层。已经量化过的
+GGUF 走既有的导入路径。
 
 ## Hy4-flash NVFP4 包
 

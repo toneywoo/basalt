@@ -1,6 +1,6 @@
 # `basalt doctor --json`
 
-> 译自 [docs/configuration/doctor-json.md](../../docs/configuration/doctor-json.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-14 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/doctor-json.md](../../docs/configuration/doctor-json.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-14 译｜[索引与约定](../INDEX.md)
 
 `basalt doctor --json` 运行与 `basalt doctor` 相同的检查、给出相同的判定，只是把一个 JSON 对象写到标准输出，而不是把行写到标准错误。脚本或工具可以从中读取机器与检查结果。退出码与不带 `--json` 时相同：没有检查失败为 0，有失败为 1。标准输出上不写任何其他东西。
 
@@ -41,6 +41,7 @@ bin/basalt doctor --json [--config FILE | MODEL.basalt] [--models-dir DIR] [--py
 | `cublas` | cuBLAS 库能加载 | 从不 |
 | `video` | FFmpeg 6、7、8 或 9 能为视频输入加载 | FFmpeg 找不到或加载失败时 |
 | `ram` | 进程能拿到的 RAM | 可用少于 8 GiB |
+| `commit` | 空闲承诺内存（仅 Windows；其余场合省略） | 少于 16 GiB 或最大 GPU 空闲显存的 1.25 倍 |
 | `wsl` | 在 WSL2 下运行 | 总在 WSL2 上（其余场合省略） |
 | `python` | 解释器与 `uv.lock` 钉住的软件包 | 从不 |
 | `config`、`model`、`port` | 配置文件能读、模型文件存在、服务器端口空闲或由正在运行的 Basalt 服务器占用 | 从不 |

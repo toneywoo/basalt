@@ -1,8 +1,8 @@
-> 译自 [README.md](../README.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [README.md](../README.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/basalt-lockup-dark.png"><img src="../assets/basalt-lockup-light.png" alt="Basalt" width="480"></picture></p>
 
-Basalt 是一个面向大语言模型的本地推理引擎：**Qwen3.8-Flash-Next**、**DeepSeek-V4.1-Flash**、**Qwen3.8-27B**、**Qwen4-35B-A3B**、**Qwen3.6-35B-A3B**（opt-in）、**Hy4-flash**、**Inkling 2 Mini**、**ERNIE-5.5-Flash**、**Gemma 4**、**GLM-5.3-Flash**、**Mistral 5 Nano** 和 **Muse Glimmer 1.5**。它运行在 Linux 与 Windows x64 的 NVIDIA Blackwell GPU（sm_120）上，也支持 DGX Spark 与 RTX Spark 的集成 Blackwell（Arm64，sm_121）；放不进显存的部分（专家混合模型的专家）驻留在系统内存中，并可选使用更多 GPU。服务器讲 OpenAI 和 Anthropic 两种 API。网站：[basaltllm.com](https://basaltllm.com)。
+Basalt 是一个面向大语言模型的本地推理引擎：**Qwen3.8-Flash-Next**、**DeepSeek-V4.1-Flash**、**Qwen3.8-27B**、**Qwen4-35B-A3B**、**Qwen3.6-35B-A3B**（opt-in）、**Hy4.1-flash**、**Hy4-flash**、**Inkling 2 Mini**、**ERNIE-5.5-Flash**、**Gemma 4**、**GLM-5.3-Flash**、**Mistral 5 Nano** 和 **Muse Glimmer 1.5**。它运行在 Linux 与 Windows x64 的 NVIDIA Blackwell GPU（sm_120）上，也支持 DGX Spark 与 RTX Spark 的集成 Blackwell（Arm64，sm_121）；放不进显存的部分（专家混合模型的专家）驻留在系统内存中，并可选使用更多 GPU。服务器讲 OpenAI 和 Anthropic 两种 API。网站：[basaltllm.com](https://basaltllm.com)。
 
 <p align="center"><img src="../docs/img/frontend.webp" alt="回复流式输出时的 Basalt 网页界面" width="720"></p>
 
@@ -123,7 +123,8 @@ $body = '{"model":"qwen4","messages":[{"role":"user","content":"Reply with the w
 | [Qwen3.8-27B](models/qwen38-27b.md) | 262K | DFlash 2 | 是 | [Hugging Face](https://huggingface.co/jesdga/Qwen3.8-27B-Basalt) | [精度](precision/qwen38-27b.md) |
 | [Qwen4-35B-A3B](models/qwen4-35b-a3b.md) | 1M | DFlash 2、MTP | 是 | [Hugging Face](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt)（[STQ](models/qwen4-35b-a3b.md#社区-stq-包)） | [精度](precision/qwen4-35b-a3b.md) |
 | [Qwen3.6-35B-A3B](models/qwen36-35b-a3b.md) | 262K | MTP | 是 | [Hugging Face](https://huggingface.co/jesdga/Qwen3.6-35B-A3B-Basalt) | [精度](precision/qwen36-35b-a3b.md) |
-| [Hy4-flash](models/hy4-flash.md) | 1M | DFly2 | 是 | [Hugging Face](https://huggingface.co/jesdga/Hy4-flash-Basalt)（[hybrids](models/hy4-flash.md#社区混合包)） | [精度](precision/hy4-flash.md) |
+| [Hy4.1-flash](models/hy41-flash.md) | 1M | DFly2.1 | 是 | [Hugging Face](https://huggingface.co/jesdga/Hy4.1-flash-Basalt)（NVFP4）、[从 BF16 转换](models/hy41-flash.md#从-bf16-转换)或 [STQ](models/hy41-flash.md#社区-stq-包) | [精度](precision/hy41-flash.md) |
+| [Hy4-flash](models/hy4-flash.md) | 1M | DFly2 | 是 | [Hugging Face](https://huggingface.co/jesdga/Hy4-flash-Basalt)（[hybrids](models/hy4-flash.md#社区混合包)、[STQ](models/hy4-flash.md#社区-stq-包)） | [精度](precision/hy4-flash.md) |
 | [Inkling 2 Mini](models/inkling2.md) | 1M | DSpark | 是 | [Hugging Face](https://huggingface.co/jesdga/Inkling-2-Mini-Basalt) | [精度](precision/inkling2.md) |
 | [ERNIE-5.5-Flash](models/ernie55.md) | 1M | DSpark | 否 | [Hugging Face](https://huggingface.co/florian862-art/ERNIE-5.5-Flash-Preview-Basalt) | [精度](precision/ernie55.md) |
 | [Gemma 4](models/gemma4.md) | 262K | assistant drafter | 26B A4B 与 31B | [Hugging Face](https://huggingface.co/jesdga/Gemma-4-Basalt) | [精度](precision/gemma4.md) |
@@ -133,13 +134,13 @@ $body = '{"model":"qwen4","messages":[{"role":"user","content":"Reply with the w
 
 每个模型都读文档（PDF、文本），且起草器默认开启，表中另注明的除外。
 
-STQ-Trellis 包使用 Hadamard 旋转的网格编码与混合码率分配（1.50 到 4.00 bpw），以获得更小的显存/内存占用（实测的权重、尺寸与 BF16 KLD 对比在[精度](precision/index.md)）：按专家的（`v8`）用于 [DeepSeek-V4.1-Flash](precision/deepseek41.md#1214-stq-包)（`1214` 1.75 到 3.25 bpw 与 `1017`；单卡、双卡 `--gpu-mode split` 与多卡 `--gpu-mode peer`）与 [Qwen4-35B-A3B](precision/qwen4-35b-a3b.md#stq-包)（`v3` 2.00 到 4.00 bpw、6 到 24 GB 单卡；解码用 `--gpu-mode peer`），稠密逐投影的（`PAIR1`）用于 [Muse Glimmer 1.5](precision/museglimmer.md#stq-包)（2.00 到 3.50 bpw MLP / 2.50 到 4.00 bpw 注意力、12 到 24 GB 单卡与多卡 `--gpu-mode split`），更多模型随后跟上。
+STQ-Trellis 包使用 Hadamard 旋转的网格编码与混合码率分配（1.50 到 4.00 bpw），以获得更小的显存/内存占用（实测的权重、尺寸与 BF16 KLD 对比在[精度](precision/index.md)）：按专家的（`v8`）用于 [DeepSeek-V4.1-Flash](precision/deepseek41.md#1214-stq-包)（`1214` 1.75 到 3.25 bpw 与 `1017`；单卡、双卡 `--gpu-mode split` 与多卡 `--gpu-mode peer`）、[Hy4-flash](precision/hy4-flash.md#stq-trellis-pair1-v8-包) 与 [Hy4.1-flash](precision/hy41-flash.md#stq-trellis-pair1-v8-包)（3.00 到 4.00 bpw；单卡、双卡 `--gpu-mode split` 与带并行 `StqPeerPrefill` 的多卡 `--gpu-mode peer`）、[Qwen4-35B-A3B](precision/qwen4-35b-a3b.md#stq-包)（`v3` 2.00 到 4.00 bpw、6 到 24 GB 单卡；解码用 `--gpu-mode peer`），稠密逐投影的（`PAIR1`）用于 [Muse Glimmer 1.5](precision/museglimmer.md#stq-包)（2.00 到 3.50 bpw MLP / 2.50 到 4.00 bpw 注意力、12 到 24 GB 单卡与多卡 `--gpu-mode split`），更多模型随后跟上。
 
 所有模型对比（各自上下文上限、flag 与卡）：[模型](models/index.md)。
 
 ## 视频
 
-Qwen4-35B-A3B、Qwen3.8-Flash-Next、Qwen3.8-27B 与 Muse Glimmer 1.5 读视频；DeepSeek、Hy4-flash、Inkling 2 Mini、ERNIE-5.5-Flash、Gemma 4 与 GLM-5.3-Flash 不读。聊天消息里视频和图片同样命名，且需要 `--vision` 与机器上的 FFmpeg。Flash-Next 用 NVDEC 在 GPU 上解码帧；27B 在 CPU 上解码。请求如何命名视频、以及限制：[视频](running.md#视频)。
+Qwen4-35B-A3B、Qwen3.8-Flash-Next、Qwen3.8-27B 与 Muse Glimmer 1.5 读视频；DeepSeek、Hy4.1-flash、Hy4-flash、Inkling 2 Mini、ERNIE-5.5-Flash、Gemma 4、GLM-5.3-Flash 与 Mistral 5 Nano 不读。聊天消息里视频和图片同样命名，且需要 `--vision` 与机器上的 FFmpeg。Flash-Next 用 NVDEC 在 GPU 上解码帧；27B 在 CPU 上解码。请求如何命名视频、以及限制：[视频](running.md#视频)。
 
 ## 文档
 
@@ -149,7 +150,7 @@ Qwen4-35B-A3B、Qwen3.8-Flash-Next、Qwen3.8-27B 与 Muse Glimmer 1.5 读视频�
   [文档输入](configuration/documents.md)、
   [诊断](configuration/diagnostics.md)、[平台](platforms.md)。
 - **模型：** [模型](models/index.md)、[Flash-Next](models/qwen38-flash-next.md)、[DeepSeek](models/deepseek41.md)、
-  [Qwen3.8-27B](models/qwen38-27b.md)、[Qwen4-35B-A3B](models/qwen4-35b-a3b.md)、[Qwen3.6-35B-A3B](models/qwen36-35b-a3b.md)、[Hy4-flash](models/hy4-flash.md)、[Inkling 2 Mini](models/inkling2.md)、
+  [Qwen3.8-27B](models/qwen38-27b.md)、[Qwen4-35B-A3B](models/qwen4-35b-a3b.md)、[Qwen3.6-35B-A3B](models/qwen36-35b-a3b.md)、[Hy4.1-flash](models/hy41-flash.md)、[Hy4-flash](models/hy4-flash.md)、[Inkling 2 Mini](models/inkling2.md)、
   [ERNIE-5.5-Flash](models/ernie55.md)、[Gemma 4](models/gemma4.md)、[Mistral 5 Nano](models/mistral5.md)、[Muse Glimmer 1.5](models/museglimmer.md)、
   [` .basalt` 文件](model-file.md)、[文件格式变更](basalt-file-changelog.md)。
 - **质量：** [精度](precision/index.md)、[方法](precision/quality-suite.md)。
@@ -163,9 +164,10 @@ Qwen4-35B-A3B、Qwen3.8-Flash-Next、Qwen3.8-27B 与 Muse Glimmer 1.5 读视频�
   （Ian Ranson 及贡献者，Apache-2.0），其内核经改编使用；[ggml 与 llama.cpp](https://github.com/ggml-org/llama.cpp)
   （MIT）；以及 [NInfer](https://github.com/Neroued/ninfer)（Neroued 及贡献者，Apache-2.0），其 FP8、int8 与专家
   内核经改编使用。许可：[THIRD_PARTY_LICENSES](../THIRD_PARTY_LICENSES)。
-- **模型：** [Qwen](https://huggingface.co/Qwen)、[DeepSeek](https://huggingface.co/deepseek-ai)、[Tencent](https://huggingface.co/tencent)（Hy4-flash）、Thinking Machines Lab（Inkling 2 Mini）、[Baidu](https://huggingface.co/baidu)（ERNIE-5.5-Flash）、[Google](https://huggingface.co/google)（Gemma 4）、[Mistral AI](https://huggingface.co/mistralai)（Mistral 5 Nano）与 [Meta](https://huggingface.co/meta-models)（Muse Glimmer 1.5），按各自模型卡片上的许可；
+- **模型：** [Qwen](https://huggingface.co/Qwen)、[DeepSeek](https://huggingface.co/deepseek-ai)、[Tencent](https://huggingface.co/tencent)（Hy4.1-flash 与 Hy4-flash）、Thinking Machines Lab（Inkling 2 Mini）、[Baidu](https://huggingface.co/baidu)（ERNIE-5.5-Flash）、[Google](https://huggingface.co/google)（Gemma 4）、[Mistral AI](https://huggingface.co/mistralai)（Mistral 5 Nano）与 [Meta](https://huggingface.co/meta-models)（Muse Glimmer 1.5），按各自模型卡片上的许可；
   [Unsloth](https://huggingface.co/unsloth) 的 GGUF；[NVIDIA](https://huggingface.co/nvidia) 的 NVFP4 检查点；
   [QUASAR-QAT](https://huggingface.co/QUASAR-QAT/Qwen3.8-27B-QUASAR-NVFP4) 的 NVFP4 27B（Apache-2.0）；[z-lab](https://huggingface.co/z-lab/Qwen3.8-27B-DFlash2) 的 DFlash 2 起草器。
+- **Salty：** 聊天里动画的 Salty 是 [Cobble](https://github.com/DumiFlex/pixel-mascots)，由 [DumiFlex](https://github.com/DumiFlex) 绘制（MIT）。
 
 感谢所有[贡献](https://github.com/jesdga95/basalt/graphs/contributors)或
 [打赏](https://github.com/sponsors/jesdga95)本项目的人。

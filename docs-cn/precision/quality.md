@@ -1,6 +1,6 @@
 # 质量如何测量
 
-> 译自 [docs/precision/quality.md](../../docs/precision/quality.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/quality.md](../../docs/precision/quality.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Basalt 对着存储的全精度参考给模型打分，经由生成 token 的解码路径。
 
@@ -96,6 +96,14 @@ python3 tools/greedy_identity.py --slots bin/basalt --model PACK.basalt -- --exp
   （从 1,024-token 块起使用）与跨卡的拆分提示词门槛达不到；那些单独测量
   （[Flash-Next prefill](qwen38-flash-next.md#prefill)）。Inkling 2 Mini 的半跑运行它的 FP4 专家。
 - **确定性：** 一个构建的两次运行逐行相符，层级钉住时（见[贪心一致](#贪心一致)）。
+- **批量槽：** `tools/ppl_gate.py --parallel N` 在批量槽里一次给 N 块打分（带 `--max-running N` 的一波
+  `BGEN` 请求）。得到 `BWAIT` 的请求在已准入的槽跑完后按提交顺序重试。整轮等待、五分钟没有准入或槽
+  完成、或分数缺失或重复都会让运行失败。每块在 `rows.tsv` 里必须覆盖与单独运行相同的位置，每趟一次。
+  只有 `ppl=K` 行标明它们的块。`score=N` 用单独的 `GEN`。批量槽在写任何文本或二进制行之前拒绝它。
+- **配对报告：** `tools/concurrent_kld.py suite OUT.json` 写出固定窗口清单（bench 夹具加退化对照、
+  按种子确定），`concurrent_kld.py report --base DIR --arm NAME=DIR` 把每臂的 `rows.tsv` 对着基运行
+  在它们的公共行上配对总结（配对行数、平均配对 |ΔKLD|、相同行百分比，附在每臂自己的摘要旁）。
+  重复的趟按顺序配对。报告与 `ppl_gate.py --diff` 在一对有不同的目标 token 或不同的参考时停止。
 
 ### BF16 参考
 

@@ -1,6 +1,6 @@
 # 精度
 
-> 译自 [docs/precision/index.md](../../docs/precision/index.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/index.md](../../docs/precision/index.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 每个模型有一页说明它用什么计算、每种舍入花什么代价。方法是共享的：[质量套件](quality-suite.md)。
 
@@ -10,8 +10,10 @@
 - [校准 NVFP4 包](calibrated-nvfp4.md)：被路由专家对着其输入统计舍入（加权规模、GPTQ 误差反馈、在 GPU 上）、如何构建一个，以及它为 Qwen4-35B-A3B 买到什么。
 - [Qwen3.8-27B](qwen38-27b.md)：稠密栈的舍入与对 BF16 参考的质量。
 - [Qwen4-35B-A3B](qwen4-35b-a3b.md)：包的各部分格式、解码与提示词舍入，以及按种类对 BF16 参考的质量。
+- [Qwen4-35B-A3B 张量模式](qwen4-35b-a3b-tensor.md)：两块卡如何把它们的各半加总，以及对着单卡与 BF16 的代价。
 - [Qwen3.6-35B-A3B](qwen36-35b-a3b.md)：NVFP4 被路由专家、KV 缓存舍入与对 BF16 参考的质量。
 - [Qwen3.6-35B-A3B、计算细节](qwen35moe.md)：解码与提示词分块中的专家舍入，与长提示词质量。
+- [Hy4.1-flash](hy41-flash.md)：专家格式（Q6_K、Q5_K、NVFP4、STQ `PAIR1` v8）、放置、KV 缓存格式与长上下文草稿，对着它的 BF16 参考。
 - [Hy4-flash](hy4-flash.md)：权重、各阶段、注意力缓存、草稿、对 BF16 参考的质量与有损路由标志。
 - [Inkling 2 Mini](inkling2.md)：权重、各阶段、注意力缓存与对参考的质量（把专家反量化为 BF16 的发布，不是真正的 BF16 模型）。
 - [Gemma 4](gemma4.md)：权重、各阶段、注意力缓存、对 BF16 参考的质量（含 CPU 专家）。

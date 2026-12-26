@@ -65,4 +65,11 @@
 | tip | 打赏 | 与 sponsor/赞助相区别 |
 | worktree | 工作树 | git worktree |
 | granule (VMM granule) | granule | 保留，首现括注"分配粒度" |
+| read-ahead | 预读 | 低于阈值的层读取提前开始；deepseek41 长提示词 |
+| rewind | 回绕 | 对话回到更早位置；KV 副本自被改写位置起丢弃 |
+| packed rows | 打包行 | 张量模式跨卡部分量：12 位码、每 32 值一个 BF16 规模 |
+| promotion | 晋升 | 专家副本在层级与卡之间移动 |
+| fetch scratch | 取回暂存 | 文件读取的不可逐出暂存（non-evicting） |
+| dense trunk | 稠密主干 | 非专家的稠密权重（Q8_0 / BF16） |
+| host KV (`--kv-resident host`) | 主机 KV | Mistral 5 Nano；索引键留显存、SDSA KV 行在钉住主机 RAM |
 | host VMM / carve-out / copy-on-write / leader / follower / stride / sub-24 | 保留原文 | 首现可括注 |
