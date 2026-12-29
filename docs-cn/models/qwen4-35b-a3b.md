@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B
 
-> 译自 [docs/models/qwen4-35b-a3b.md](../../docs/models/qwen4-35b-a3b.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/qwen4-35b-a3b.md](../../docs/models/qwen4-35b-a3b.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Qwen 的首个 Qwen4 发布，Qwen4-Exp 架构（`qwen4exp`，[Flash-Next](qwen38-flash-next.md) 所用的那个）按其自身宽度。在一块 Blackwell GPU 上运行，命令与任何模型相同：`basalt serve PACK`。它与其他模型支持的对比：[模型](index.md)。舍入与质量：[精度](../precision/qwen4-35b-a3b.md)。
 
@@ -60,10 +60,10 @@ serve 前端已经接受客户端的档位拼写 `none` 与 `disabled`（off）�
 ## 图像与视频
 
 图像需要 `--vision dynamic`（`basalt serve` 启动时视觉为关）。每张图占 64 至 16,384 个合并 token
-（处理器的 `longest_edge` 为 16,777,216 像素）。编码器在请求之间释放其工作区。
+（处理器的 `longest_edge` 为 16,777,216 像素）。编码器在请求之间释放其工作区。以下上限只适用于静态图像。
 
-- [张量模式](../configuration/gpus.md#张量模式)中两块卡都保留其专家权重。编码器为每张图在第二卡上分配空闲显存。视觉权重与所请求画布并排放得下时留在卡上。空间吃紧且主机权重页锁定时，它也可以一次加载两层，在当前层运行时拷贝下一层。这给像素留出更多余地。更大的画布可能花更长的时间编码、并多出更多提示词 token。若最大的图像在启动时放不下，更大的图像被缩到放得下的尺寸，一条警告以合并 token 与方形像素给出该上限。调低 `--max-running` 或 `--max-context` 可按全尺寸读取它们。该上限每次启动设定一次、不适用于视频。
-- 其余情况编码器借主卡上的专家缓存槽。它可回收富余的 KV 兜底，同时保住驻留 token 与活动解码窗口。层拆分上它在窗口读取前归还那些槽，图片的行跨两卡。
+- [张量模式](../configuration/gpus.md#张量模式)中两块卡都保留其专家权重。编码器为每张图在第二卡上分配空闲显存。视觉权重与所请求画布并排放得下时留在卡上。空间吃紧且主机权重页锁定时，它也可以一次加载两层，在当前层运行时拷贝下一层。这给像素留出更多余地。更大的画布可能花更长的时间编码、并多出更多提示词 token。若最大的图像在启动时放不下，更大的图像被缩到放得下的尺寸，一条警告以合并 token 与方形像素给出该上限。调低 `--max-running` 或 `--max-context` 可按全尺寸读取它们。该上限每次启动设定一次。
+- 其余情况编码器借主卡上的专家缓存槽。完整缓存只放得下更小的画布时，一条启动警告以合并 token 给出该上限。只有超过它的图像被缩小。该上限跨轮次保持固定。编码器可回收富余的 KV 兜底，同时保住驻留 token 与活动解码窗口。活动槽仍放不下图像时，请求失败。层拆分上编码器在窗口读取前归还那些槽，图片的行跨两卡。
 
 视频默认全部帧至多 12,288 个合并 token（视频处理器自带的预算），每秒采样 2 帧；`--video-max-tokens` 设定另一预算，至多 262,144。Qwen 的长视频设置（`longest_edge` 469,762,048，约 22.4 万视频 token）即 `--video-max-tokens 229376` 加一个兜住它的上下文。
 
@@ -76,7 +76,7 @@ serve 前端已经接受客户端的档位拼写 `none` 与 `disabled`（off）�
 | `--ple-io direct` 或 `ram` | `direct`（默认）从 SSD 读 n-gram 表的行，故表不占自己的 RAM；`ram` 启动时把表锁在 RAM、读行更快。旋转磁盘需要 `ram`。 |
 | `--kv` | `fp16`（默认）、`int8`（推荐）或 `nvfp4`（每 token 7.0 KB，对 int8 的 11.8；选装，[KV 缓存](#kv-缓存格式)）。`k8v4` 与 `k8v5` 像 Flash-Next 一样被接受，在本模型上未实测。 |
 | `--max-context` | 默认 8,192，至多 1,048,576。 |
-| `--drafter`、`--spec` | `dflash2`（默认）或 `mtp`；`--spec` 默认 8，`0` 关草稿（[草稿](#草稿)）。 |
+| `--drafter`、`--spec` | 包有 DMTP 且 MTP 在单卡或与 peer 一起时为 `dmtp`，否则有 `dflash2` 用 `dflash2`、再否则 `mtp`。`--spec` 默认 8，`0` 关草稿（[草稿](#草稿)）。 |
 | `--max-running` | 同时运行的最多请求数，1 至 64，默认 1（连续批处理：每槽的单元与状态来自 KV 池；批量窗口按 N 定尺寸）。 |
 | `gpu`、`gpu-mode`、`gpu-share` | 卡与它们的协同：`peer` 与 `split` 同 Flash-Next，服务器的 `tensor`（两块卡、每一层在它们之间拆分）与 `pool`（每卡一个引擎）。默认一块卡。 |
 | `--vision`、`--video-max-tokens` | 图像与视频（[图像与视频](#图像与视频)）。 |
@@ -103,24 +103,33 @@ bin/basalt serve Qwen4-35B-A3B-NVFP4.basalt --kv int8 --max-context 262144 --ple
 
 ### 直接的 n-gram 行缓存
 
+单卡上 NVFP4 专家部分在钉住 RAM 时，`--prefill auto` 可以拆分一个放得进一个分块的提示词。多于 16,384 token
+时，第一个分块取至多一半的 token、至多 16,384。GPU 处理它时，读取方取第二个分块的 n-gram 行。这需要 8,192 行的
+流式 NVFP4 路径、以及覆盖提示词借贷与 KV 占用的缓存槽的完整钉住 RAM 副本。`--ple-io ram`、`--reproducible`、
+固定分块尺寸与 `auto:N` 跳过这种拆分。分块边界可能影响[舍入与解码质量](../precision/qwen4-35b-a3b-prefill.md)。
+
 `--ple-io direct` 时，`--ple-row-cache N` 设定每读取方的上限、向下取整到 8 的倍数。索引每槽耗 8 字节。行存储随请求到达以至多 4096 行的块增长。每 8 槽一组逐出它最近最少使用的行。逐出复用存储、关闭读取方则释放它。上限设为零则跳过缓存。
 
 ## 草稿
 
-默认开启（`--spec` 默认 8；`--spec 0` 关闭）：包内有 DFlash 2 块草稿器（若有，见下）就用它，否则用其 MTP 草稿器。贪心输出在开草稿与关草稿时逐位相同。转换器给草稿器一个草稿词表（`data/draft-vocab/qwen4-mtp.txt`，`mtp/draft_vocab` 节）：其草稿步对词表内那些 token 的 head 行、外加词表所缺的对话自己的 token 打分，而不是整个 248,320 行的 head：int8 head（`head_i8`，发布包）或 Q6_K head 经词表就地读取，其余 head 从那些行的副本读取。没有它的包在整个 head 上草稿、更慢。
+默认开启（`--spec` 默认 8；`--spec 0` 关闭）：包内有 DMTP 草稿器且它在单卡或与 peer 一起运行时（见下）就用它，否则包内有 DFlash 2 块草稿器（若有）就用它，再否则用其 MTP 草稿器。贪心输出在开草稿与关草稿时逐位相同。转换器给草稿器一个草稿词表（`data/draft-vocab/qwen4-mtp.txt`，`mtp/draft_vocab` 节）：其草稿步对词表内那些 token 的 head 行、外加词表所缺的对话自己的 token 打分，而不是整个 248,320 行的 head：int8 head（`head_i8`，发布包）或 Q6_K head 经词表就地读取，其余 head 从那些行的副本读取。没有它的包在整个 head 上草稿、更慢。
 `--draft-vocab FILE` 在加载时替换包的词表，无需再次转换。FILE 持有转换器 `--draft-vocab` 形式的 int32 token id：基础 tier 严格升序，随后可选一个追加 tier 严格升序，没有 id 出现两次，且至少留下 1,024 个词表 token 不列入。它在启动时读取并检查一次（格式坏的文件即使关着草稿也被拒绝）。MTP 对基础 tier 与它的 512 个上下文行打分，窗口含有所列 token 之一后的 32 轮也对追加 tier 打分；块草稿器（DFlash 2、DMTP）对基础 tier 与它们的 1,024 个上下文行打分。head 打全词表分的起草器（没有 int8 head 的块草稿器、MTP 的全 head 诊断模式）拒绝该 flag。每个草稿步为每个所列 token 读一行 head，所以更短的基础 tier 让各步更便宜；词表所缺的 token 只从上下文行提出。贪心输出在任何词表下相同。精确采样的输出保持模型的分布，但带种子的回复可能不同，因为草稿决定做哪些采样。`--relaxed-drafting` 下词表改变哪些草稿能被保留，所以不成立等价。
 
 `--mtp-window` 把 MTP 注意力限制在最近 N 个单元（默认 32768，0 为全部）。短于所配上下文的窗口可把草稿 KV 放在由钉住主机 RAM 兜底的 GPU 环中，与目标的 `--kv-resident` 设置无关。环还持有写在当前 token 之前的单元，以及（有 per-slot 存储时）回滚历史。Basalt 若无法钉住主机副本，就把草稿 KV 留在显存。
 
 会话支持弹性 KV 且无 per-slot 草稿存储时，整个工作草稿 KV 可弹性增长。有 per-slot 存储时，工作 KV 在启动时兜底，即便存储与目标 KV 起步更小。完整 int8 草稿 KV 兜底时，每配置单元预算约 1.2 kB（1,048,576 单元约 1.16 GiB）。以 `load: kv draft` 开头的启动行报告加载时兜底的草稿字节数。有两个或更多槽、INT8 草稿 KV 整体在显存（没有短于上下文的草稿窗口、无 KV 流式）与虚拟内存管理时，每个槽的草稿存储共享工作草稿 KV 的地址范围：存储持有某草稿轮所读单元的槽就地在那里草稿，而不是把它的页复制进工作 KV 再复制回来。工作草稿 KV 在启动时完整兜底。每个槽的 codes 与 scales 随它的序列增长缩水，独立舍入到分配粒度。以 `mtp: draft K/V:` 开头的启动行报告工作字节数与页表。一块 GPU 上全部目标专家驻留时，符合条件的槽共享一次草稿 pass，其层级权重为几个槽的行只读一次。其他放置继续逐槽草稿。
 
-RadixArk 的 DFlash 2 块草稿器（[RadixArk/Qwen4-35B-A3B-Dflash2](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2)，发布时 0.8 GB BF16，包内按舍入存储）作为其 `dflash2` 节加入包，随后成为默认草稿器（`--drafter mtp` 改用 MTP）：
+RadixArk 的 DFlash 2 块草稿器（[RadixArk/Qwen4-35B-A3B-Dflash2](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2)，发布时 0.8 GB BF16，包内按舍入存储）作为其 `dflash2` 节加入包。引擎在 DMTP 不可用时选择它。用 `--drafter mtp` 改用 MTP：
 
 ```sh
 python3 tools/convert/convert.py --drafter Qwen4-35B-A3B-Dflash2 --into Qwen4-35B-A3B.basalt --undo-dir UNDO
 ```
 
-它读五个目标层，各作为下一层的块输入（hyper-connection 读取的混合行），一遍草稿一个 7 token 的因果块，其选择器在目标 head 的 top 16 候选中挑路径。带包的草稿词表时，其 head 对词表的基础 token 与 1,024 个上下文行（词表所缺、对话用到的：每个草稿的 anchor、提示词最近的 768 个）打分，而非每一行；其选择器把所列 token 的行留在卡上：整个码本留在钉住的主机内存、为其余 token 读取（同样的值，故同样的草稿）。它在结构化输出上比 MTP 快得多（几乎每个草稿都被保留、每窗口 7 token 以上），散文上稍慢。
+它读五个目标层，各作为下一层的块输入（hyper-connection 读取的混合行），一遍草稿一个 7 token 的因果块，其选择器在目标 head 的 top 16 候选中挑路径。带包的草稿词表时，其 head 对词表的基础 token 与 1,024 个上下文行（词表所缺、对话用到的：每个草稿的 anchor、提示词最近的 768 个）打分，而非每一行；其选择器把所列 token 的行留在卡上。其余 token 使用钉住主机内存里的完整码本。验证器在启动期间钉住内存不足时，Basalt 试图把完整表移到主卡（NVFP4 包上约 243 MiB）并重试失败的分配一次。表值保持不变。它在结构化输出上比 MTP 快得多（几乎每个草稿都被保留、每窗口 7 token 以上），散文上稍慢。
+
+DMTP 草稿器以同样的方式加入，作为 `dmtp` 节（`convert.py --dmtp DIR --into PACK --undo-dir UNDO`），随后在单卡
+与 peer 旁边成为默认：MTP 起草第一个 token，DMTP 块起草其后的其余。`--drafter dflash2` 或 `--drafter mtp` 选
+另一个；`--drafter dmtp` 在层拆分或 `gpu-mode tensor` 下被拒绝。
 
 ## 速度
 

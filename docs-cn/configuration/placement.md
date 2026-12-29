@@ -1,6 +1,6 @@
 # 冻结层级与可复现模式
 
-> 译自 [docs/configuration/placement.md](../../docs/configuration/placement.md)｜基线 commit `a90835e`｜2026-12-24 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/placement.md](../../docs/configuration/placement.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-24 译｜[索引与约定](../INDEX.md)
 
 `--diag-tier-frozen` 与 `--reproducible` 是用于比较运行的诊断参数。它们不是服务设置，带任一者的运行不是用户得到的放置下的运行。它们作用于不同的东西，且都不是相同输出的保证：各自陈述一个对下文点名的路径成立的意图。
 
@@ -33,6 +33,7 @@
 
 - 草稿策略（`src/program/serve/session_engine.cpp`）：窗口只按先验形状定价，适用于会话报告计时窗口的每个模型。Flash-Next 与 Qwen4-35B-A3B 不在其列；它们自己的 serve 循环为专家分派设定固定成本。
 - 批量轮次（`src/program/serve/batch_round.cpp`）：固定规则替换实测轮次，适用于实测轮次的模型：DeepSeek V4.1 与 Mistral 5。
+- Mistral 5：提示词的块拷入卡缺的每个专家。否则短读让 CPU 池计算其中一些，按测得的时间挑选，且池的轮次不同。`--diag-tier-frozen` 相同。
 - 仅 Flash-Next 与 Qwen4-35B-A3B：自适应交换在每轮取它们的下一阶段，专家拆分按驱动报告的链路速率而不是实测做规划，提示词拆分的阶段切割不重调，弹性 KV 按启动时的空闲显存规划。
 - Mistral 5 跳过临时解码副本，因为每层在其传输完成时变得可用。
 - 其他模型：没有更多影响。

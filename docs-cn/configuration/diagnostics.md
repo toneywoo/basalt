@@ -1,6 +1,6 @@
 # 诊断与测量参数
 
-> 译自 [docs/configuration/diagnostics.md](../../docs/configuration/diagnostics.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/diagnostics.md](../../docs/configuration/diagnostics.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 用于测量、调试与测试引擎的参数。全部默认关闭，且不是配置项。
 二进制：**CLI** = `bin/basalt` 单次运行（`--tokens IDS`）、**serve** = `--serve` 引擎、**bench** = `basalt-bench`。
@@ -116,7 +116,7 @@ PYTHONMALLOC=debug PYTHONTRACEMALLOC=5 python -m serve.server --engine-bin bin/b
 
 ### CPU 专家池测量
 
-在混合 CPU 上，在引擎日志里找 `expert pool: comparing`。这个比较数的是有工作的 CPU 解码批。一个生成的 token 可能对应几个批或一个都没有。最后的 `active workers` 行给出选定的数量。如果池提前关停，日志给出达到的批数。Qwen4 启动信息里的 `pool_workers` 数的是创建的线程，比较搁置其中一些线程时它保持不变。
+在混合 CPU、SMT CPU 或比较两个计数的 WSL2 客户机上，在引擎日志里找 `expert pool: comparing`。这个比较数的是有工作的 CPU 解码批。一个生成的 token 可能对应几个批或一个都没有。最后的 `active workers` 行给出选定的数量。如果池提前关停，日志给出达到的批数。Qwen4 启动信息里的 `pool_workers` 数的是创建的线程，比较搁置其中一些线程时它保持不变。
 
 ## 质量套件、KLD 门与 bench
 
@@ -187,7 +187,8 @@ PYTHONMALLOC=debug PYTHONTRACEMALLOC=5 python -m serve.server --engine-bin bin/b
 | 变量 | 作用 |
 | --- | --- |
 | `CUDA_VISIBLE_DEVICES` | 收窄引擎可见的卡；`gpu` 编号在其列表内计数（[GPUs](gpus.md)）。 |
-| `CUBLAS_WORKSPACE_CONFIG` | 未设置时，自备 cuBLAS 工作区的适配器（当前为 `qwen4exp`）为默认池设 `:16:8`。显式值优先；其他适配器不改动它。 |
+| `CUDA_BINARY_LOADER_THREAD_COUNT` | Basalt 为并发提示词读取选择 eager CUDA 加载时，用至多八个可用的物理 CPU 核在启动时准备设备代码。显式设置此变量或 `CUDA_MODULE_LOADING` 则加载器线程数由你控制。 |
+| `CUBLAS_WORKSPACE_CONFIG` | 未设置时，自备 cuBLAS 工作区的适配器（当前为 `qwen4exp` 与 `mistral5`）为默认池设 `:16:8`。显式值优先；其他适配器不改动它。 |
 | `NO_COLOR` | 设为任何非空值（如 `1`）即在使用 `auto` 模式时关闭服务器的[控制台颜色](#控制台颜色)。 |
 | `BASALT_LOG_COLORS` | 未传 `--log-colors` 时的[控制台颜色](#控制台颜色)模式：`auto`（默认，未设置或为空时同样）、`on` 或 `off`。选中任何其他非空值时在启动失败。 |
 | `BASALT_I8_RASTER` | int8 提示词 GEMM 按 token 分块的栅格组：`0` 为 token 最快，N 为一组 N 个块。未设置：L2 小于 64 MB 时 token 最快，以上 4 块。 |

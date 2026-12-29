@@ -73,3 +73,7 @@
 | dense trunk | 稠密主干 | 非专家的稠密权重（Q8_0 / BF16） |
 | host KV (`--kv-resident host`) | 主机 KV | Mistral 5 Nano；索引键留显存、SDSA KV 行在钉住主机 RAM |
 | host VMM / carve-out / copy-on-write / leader / follower / stride / sub-24 | 保留原文 | 首现可括注 |
+| copy slot | 副本槽 | 专家副本的槽位；统一/加权副本槽 |
+| raw return | 原始返回 | 基线路由的专家前缀；peer 侧归约保持它不变 |
+| arm | 臂 | 配对实验的一臂（臂 A / 臂 B） |
+| loan | 借用 | 提示词路径把专家借给副本槽；对照 lend region（出借区） |

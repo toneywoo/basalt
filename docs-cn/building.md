@@ -1,4 +1,4 @@
-> 译自 [docs/building.md](../docs/building.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [docs/building.md](../docs/building.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 # 构建与测试
 
@@ -84,6 +84,14 @@ cmake --build build
 
 生成器在构建目录首次配置时定死：要换就配置进新目录，或删掉旧目录。
 
+## 经常构建
+
+[ccache](https://ccache.dev) 跨构建目录与工作树保有编译对象；为三种语言都点名它：
+`-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache`。没有
+启动器时，GCC 构建从一个预编译头加载标准库（`cmake/precompiled_header.cmake`）；ccache 看穿不了它，所以点名
+启动器会把它关掉。没有启动器时，彼此归属的文件还作为一个编译（`cmake/batches.cmake`），所以一个文件独用的
+名字不得出现在它的邻居里；`tools/check_batches.py build` 说出哪些是。
+
 ## 可选的主机优化
 
 这三项设置默认关闭，在 Linux 上用 GCC 对 C、C++ 与 nvcc 的主机遍独立生效。需要各自
@@ -123,7 +131,7 @@ bin/basalt-bench --engine bin/basalt-bolt --model PACK -t conv,struct,prose
 ## 只构建部分模型
 
 `-DBASALT_MODELS=<ids>` 取架构 id 的分号列表或 `all`（默认）。`all` 自动包含新模型、
-跳过已弃用的架构。只有选中的适配器被注册。它们可以共享库。
+跳过已弃用的架构。用下面的 id。选中一个 id 包含它那一行的所有模型。
 
 Qwen3.6-35B-A3B 已弃用。运行已有的包请用 [Qwen4-35B-A3B](models/qwen4-35b-a3b.md)、
 或显式包含 `qwen35moe`。Qwen3.6-27B 与 Qwen3.8-27B 在默认构建里都仍用 `qwen35`。
@@ -132,20 +140,22 @@ Qwen3.6-35B-A3B 已弃用。运行已有的包请用 [Qwen4-35B-A3B](models/qwen
 | --- | --- |
 | Qwen3.8-Flash-Next、Qwen4-35B-A3B | `qwen4exp` |
 | DeepSeek-V4.1-Flash | `deepseek41` |
-| Qwen3.8-27B | `qwen35` |
-| Qwen3.6-35B-A3B（已弃用） | `qwen35moe` |
-| Hy4-flash | `hy4flash` |
+| Qwen3.6-27B、Qwen3.8-27B | `qwen35` |
+| Qwen3.6-35B-A3B（已弃用、选装） | `qwen35moe` |
+| Hy4-flash、Hy4.1-flash | `hy4flash` |
 | Inkling 2 Mini | `inkling2` |
 | ERNIE-5.5-Flash | `ernie55` |
 | Gemma 4 | `gemma4` |
 | GLM-5.3-Flash | `glm5next` |
+| Mistral 5 Nano | `mistral5` |
+| Muse Glimmer 1.5 | `museglimmer` |
 
 ```sh
 cmake -S . -B build -DBASALT_MODELS=qwen4exp                  # 仅 Flash-Next 与 Qwen4-35B-A3B
 cmake -S . -B build -DBASALT_MODELS=deepseek41                # 仅 DeepSeek
 cmake -S . -B build -DBASALT_MODELS=qwen35                    # 稠密 27B 模型
 cmake -S . -B build -DBASALT_MODELS=qwen35moe                 # 仅 Qwen3.6-35B-A3B
-cmake -S . -B build -DBASALT_MODELS=hy4flash                  # 仅 Hy4-flash
+cmake -S . -B build -DBASALT_MODELS=hy4flash                  # Hy4-flash 与 Hy4.1-flash
 cmake -S . -B build -DBASALT_MODELS=inkling2                  # 仅 Inkling 2 Mini
 cmake -S . -B build -DBASALT_MODELS=ernie55                   # 仅 ERNIE-5.5-Flash
 cmake -S . -B build "-DBASALT_MODELS=qwen4exp;deepseek41"     # 列表；分号要加引号

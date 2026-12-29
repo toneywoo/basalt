@@ -1,6 +1,6 @@
 # Hy4.1-flash
 
-> 译自 [docs/models/hy41-flash.md](../../docs/models/hy41-flash.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 新译）｜2026-12-26 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/hy41-flash.md](../../docs/models/hy41-flash.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-26 译｜[索引与约定](../INDEX.md)
 
 腾讯的 Hy4.1-flash（`tencent/Hy4.1-flash`）运行在 `hy4flash` 架构上。它的架构、内存、卡、槽
 与工具同 [Hy4-flash](hy4-flash.md) 一样工作。本页覆盖不同的部分：包、DFly2.1 草稿器与思考档位。
@@ -122,6 +122,11 @@ python3 tools/convert/convert.py --into Hy4.1-INT4-copy.basalt --undo-dir undo-d
 
 转换器比较目标与供体的草稿器设置、允许 head 及其来源不同。它保留原来的
 目标配置。独立的 FP8 草稿器 head 仍不受支持。
+
+如果引擎报告缺少校正投影，检查引擎与转换器是否都支持 DFly2.1。包的 `meta` 节里的
+`dfly2` 记录应有 `logit_correction_rank` 128 与 `vocab_size` 120832。缺任何一个，就用
+带匹配 BF16 分片与配置的目标专用副本重建。保留 `logit_correction.*` 名。DFly2 的
+`hidden_correction.*` 用不同的形状，且 DFly2.1 仍需要融合与置信度张量。
 
 ## 更小的中间 GGUF
 

@@ -1,6 +1,6 @@
 # Hy4-flash 包
 
-> 译自 [docs/model-file/hy4-flash.md](../../docs/model-file/hy4-flash.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/model-file/hy4-flash.md](../../docs/model-file/hy4-flash.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 ## Hy4.1-flash Q6_K 与 Q5_K 包
 
@@ -13,7 +13,8 @@ head 在盘上保持 BF16、Engram 表用 E4M3。可选的 `dfly` 节持有原�
 
 `meta.quantized_from.expert_variant` 选择校验使用的舍入、独立于 `dense_variant`。没有这个字段的包有
 NVFP4 专家。`--nvfp4` 选项为 Hy4.1 保留那个专家格式。`--experts-q5k LAYERS` 点名其他 Q5_K 层、
-`--experts-q5k none` 把它们全部存为 Q6_K。两种格式都用 ggml 的参考舍入。Q5_K 覆盖每一层时
+`--experts-q5k none` 把它们全部存为 Q6_K。Q5_K 用 ggml 的参考舍入。Q6_K 有 ggml 的块布局与转换器自己的
+舍入：每 16 值一个网格的最小二乘规模，没有 ggml 的权重与搜索。Q5_K 覆盖每一层时
 `expert_variant` 为 `Q5_K`。否则它保持 `Q6_K`、由 `expert_q5k_layers` 列出那些层。已经量化过的
 GGUF 走既有的导入路径。
 

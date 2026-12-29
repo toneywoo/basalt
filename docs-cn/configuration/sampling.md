@@ -1,6 +1,6 @@
 # 采样与思考
 
-> 译自 [docs/configuration/sampling.md](../../docs/configuration/sampling.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/sampling.md](../../docs/configuration/sampling.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 请求的采样字段优先。请求省略的字段依次取：同名的服务器选项、模型文件的 `sampling` 默认值、引擎的默认值。贪心请求（`temperature` 为 0）不受这些默认值影响，只受自己的影响。`/props` 报告实际生效的值。越界的值是 400 并点名该字段。
 
@@ -29,8 +29,12 @@
 | `samplers_order` | list | 只接受默认的 `rep_pen, top_k, top_a, tfs, typical, top_p, temp`（引擎的链是固定的）；别的一律 400。 |
 
 另读：`max_tokens` / `max_completion_tokens`（`0` 或 `-1` = 上下文余量）、`stop`、`reasoning_effort`、`enable_thinking`、`reasoning_budget_tokens`（`0` = 无思考预算）。Anthropic 的 `thinking.budget_tokens` 是同一预算。
+较早 assistant 消息的思考从 `reasoning_content` 读，缺席时从 `reasoning` 读。
 
 llama.cpp 客户端也可用：`POST /tokenize`（`content`、`parse_special`）与 `/detokenize`（`tokens`）使用模型的分词器；`/props` 为该模型报告 `chat_template_caps`（工具调用、并行调用、推理档位、system 角色、保留推理、推理档位层级、推理档位被拒）；`chat_template_kwargs.preserve_reasoning` 把先前轮次的思考保留在提示词里；chat 端点读 `reasoning_budget`：`0` 关思考，`-1` 在最高档不设上限，N > 0 是其所指档位的 N-token 预算（low 至多 2048、medium 至多 8192、其余 high；DeepSeek 把 medium 渲染为 high、75 对 100；Hy4-flash 把 low 与 medium 渲染为 high）。字段冲突时，任一者的"关"优先，其次 `chat_template_kwargs.reasoning_effort`，再 `reasoning_effort`，再 `reasoning_budget` 隐含的档位，最后是条目的 `reasoning-effort`（未设：模板默认）。token 上限方面，`reasoning_budget_tokens` 优先于 `thinking_budget_tokens`，再 `reasoning_budget`，再 `thinking.budget_tokens`。
+
+对 Mistral 5，在 `/v1/chat/completions` 或 `/apply-template` 上把 `chat_template_kwargs.preserve_reasoning` 设为 `false` 会丢弃较早 assistant 的推理，包括后接工具结果的调用带来的推理。提示词末尾的 assistant 回复保留其推理。
+
 `chat_template_kwargs.terse`（Qwen4）把 Qwen Sharp 简短块追加到最后一条居前的客户端系统消息上（没有居前的系统消息时，作为 effort/工具轮之后的它自己的系统轮）；默认关，`true` 表示要它。服务器的 `terse` 选项（配置 `"terse": true`、`--terse`）使未设 `terse` 开关的请求默认为它。打开它、或在对话中改变它，都会改变第一条系统轮，因此存下的对话或其检查点会失配一次、提示词被重读。
 
 `reasoning_wrap_up` 报告一个回复里第一次的预算或循环停止：`budget` 为 token 预算、`loop` 为重复的 token、代码块上限、或在服务器关闭之后思考又被打开。它在 chat 端点位于 `usage.completion_tokens_details`、在 `/v1/responses` 位于 `usage.output_tokens_details`、在 Messages 端点位于 `usage`。两种停止都没发生时它缺席，且它不给回复添加任何文本。

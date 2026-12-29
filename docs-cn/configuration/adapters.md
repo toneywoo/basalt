@@ -1,6 +1,6 @@
 # 适配器
 
-> 译自 [docs/configuration/adapters.md](../../docs/configuration/adapters.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-24 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/adapters.md](../../docs/configuration/adapters.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-24 译｜[索引与约定](../INDEX.md)
 
 适配器在不用模型第二份副本的情况下改变模型的回答方式：一个 LoRA 适配器，或一个控制向量。模型的权重被读取一次、保持原样。每个适配器是它们旁边的一小组数，并得到一个自己的模型名。Qwen3.8-Flash-Next、Qwen4-35B-A3B、Muse Glimmer 1.5、Mistral 5 Nano 与 DeepSeek 4.1 接受适配器。
 
@@ -36,7 +36,7 @@
 
 | 键 | 含义 |
 |---|---|
-| `file` | 适配器，相对于配置文件：一个 PEFT 文件夹或它的 `.safetensors` 文件（旁边带 `adapter_config.json`），或一个 GGUF |
+| `file` | 适配器，相对于配置文件。对 PEFT，给文件夹或它的 `adapter_model.safetensors` 文件（旁边带 `adapter_config.json`）。GGUF 适配器与控制向量取文件路径 |
 | `scale` | 它施加得多强。默认 `1`；不能为 `0` |
 | `layers` | `[first, last]`：只有这些层。默认为全部 |
 | `mode` | 用于控制向量，且除非它的文件指名一个否则必需：`add` 把它加到残差流上，`project` 从残差流去掉它的方向。LoRA 不要它 |
@@ -45,6 +45,12 @@
 一个适配器的两个强度是两个条目。
 
 没有配置文件时，`basalt serve` 命令行上的 `--adapter FILE[,scale=S][,layers=A-B][,mode=add|project][,decode-only=1|0]` 总是开着。
+
+### 与另一种量化同用 LoRA
+
+对 Muse Glimmer 1.5，在 GGUF 基上训练的 LoRA 可以在同一 checkpoint 的单卡 STQ 包上运行。导出时适配器保持独立。把 PEFT 文件夹或独立的 GGUF LoRA 传给 `--adapter`。把改动合并进权重的完整 GGUF 没有独立的因子可供 Basalt 施加。
+
+检查[目标模块](#文件可以改变什么)与张量维度匹配这个包。加载成功不说明 LoRA 迁移得好。用留出的提示词对比有无适配器的回答。
 
 ## 文件可以改变什么
 
@@ -71,7 +77,7 @@
 { "id": "Qwen4-plain", "object": "model", "parent": "Qwen4", ... }
 ```
 
-配置了适配器条目时，请求必须指名它的模型：缺失或未知的名字是 404，绝不是来自错误那个的回答。一个适配器共享它基模型的引擎：睡眠、唤醒、加载与卸载指名其中任一个都作用于基模型及其上的每个适配器，所以控制台在适配器行上显示 `adapter` 标签、取代它们的电源与睡眠图标。
+配置了适配器条目时，请求必须指名它的模型：缺失或未知的名字是 404，绝不是来自错误那个的回答。一个适配器共享它基模型的引擎：睡眠、唤醒、加载与卸载指名其中任一个都作用于基模型及其上的每个适配器，所以控制台在适配器行上显示 `adapter` 标签、取代它们的电源与睡眠图标。`/metrics?model=NAME` 保留适配器的名字，但报告基模型跨全部副本的共享容量与活动，不只是那个适配器的请求。
 
 ## 局限
 
@@ -84,7 +90,7 @@
 - **不与** `gpu-mode` `tensor`、`kv` `k8v4`、或 `kv` `fp16` 配 `kv-resident` 同用。
 - **被路由专家的因子**对专家为 EXL3 或 STQ 格式的模型被拒绝。
 - **投机解码保持开着。** 草稿来自原始模型，所以大改文本的适配器被接受的更少。输出无论如何都是适配后的模型的。
-- **Muse Glimmer 1.5** 在单卡上带它的 NVFP4 或 STQ 包接受它们：8 位包不接受，`gpu-mode` `split` 也不接受。
+- **Muse Glimmer 1.5** 在单卡上带 NVFP4 或 STQ 包接受适配器。单个 MLP 内的 gate、up 与 down 投影不能混 STQ 与 NVFP4。8 位包或跨卡 split 不能用适配器。
 - **Mistral 5 Nano** 在单卡上与配 `gpu-mode` `peer` 时接受它们，`tensor` 不接受。
 - **DeepSeek 4.1** 还不接受被路由专家的因子：带有它们的文件停止启动。**Mistral 5 Nano** 同样一个也不接受。
 - **对话按适配器保留。** 在另一个名字下继续的聊天从它的开头重读，`decode-only` 控制向量除外——它们共享基模型的提示词缓存、并在每个回复后恢复中性的提示词状态。

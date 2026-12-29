@@ -1,16 +1,16 @@
 # Qwen4-35B-A3B 精度
 
-> 译自 [docs/precision/qwen4-35b-a3b.md](../../docs/precision/qwen4-35b-a3b.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/qwen4-35b-a3b.md](../../docs/precision/qwen4-35b-a3b.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Qwen4-35B-A3B 的 `qwen4exp` 包对 BF16 模型花什么代价。每个阶段在哪里舍入是 Flash-Next 的
 （[计算细节](qwen38-flash-next.md#每个阶段在哪里舍入)）、按本模型的宽度；方法是
 [质量套件](quality-suite.md)。
 
 - **草稿：** 带任一草稿器的贪心输出逐位与普通解码相同。带包的草稿词表的 DFlash 2 草稿器
-  只提议列出的与上下文行的 token：它们的分数是整个 head 的，所以只有草稿变、验证保留的从不变；MTP 草稿器与 `--draft-vocab` 给出的词表同样成立（精确验证下：贪心文本相同，采样文本保持其分布但带种子的回复可能不同；`--relaxed-drafting` 不给这种保证）。请求从另一个槽的检查点开始时，DFlash 2 略去
+  只提议列出的与上下文行的 token：在 int8 head 上，一个 2 位副本筛选那些行、且每个位置最佳近似分数附近的行对着 int8 head 精确打分（副本放不下时回退到精确遍）；只有草稿变、验证保留的从不变。MTP 草稿器与 `--draft-vocab` 给出的词表同样成立（精确验证下：贪心文本相同，采样文本保持其分布但带种子的回复可能不同；`--relaxed-drafting` 不给这种保证）。请求从另一个槽的检查点开始时，DFlash 2 略去
   没有复制的草稿历史；只提交自己尾部的提示词分块把那个地板移过缺口。单槽
   服务为检查点恢复与对话恢复保留通常的草稿窗口。
-  一块 GPU 上带 DFlash 2 与 GPU KV 时、`--spec 32` 让一个单独的请求在至多 32 行的窗口里验证重复序列、
+  一块 GPU 上带 DFlash 2、提示词查找（`--suffix-draft`、默认开）与 GPU KV 时、`--spec 32` 让一个单独的请求在至多 32 行的窗口里验证重复序列、
   即使配置了多个槽。批量窗口允许每请求至多 16 行。DFlash 2 保持它的八行块。验证器检查每个提议的 token、只提交被接受的前缀。
 - **MTP 提示词 K/V：** 需要至少 64 个草稿器单元的提示词分块按提示词工作区定尺寸的批量遍
   计算它们的 K/V；更小的分块拿草稿器自己的解码遍。MMQ 构建且放得下之处，
@@ -38,7 +38,7 @@ Qwen4-35B-A3B 的 `qwen4exp` 包对 BF16 模型花什么代价。每个阶段在
 | 输出 head | int8 行、每行一个 FP32 规模（amax / 127）、从 BF16 舍入一次（`head_i8`）、它的唯一副本 |
 | token 嵌入 | Q8_0 |
 | MTP 草稿器 | Q8_0 与 BF16 稠密；Q2_0 专家 |
-| DFlash 2 草稿器 | fc、q、k、v、o、gate、up、down Q8_0；卷积的 kernel 投影与选择器 BF16（仅草稿：目标验证每个草稿） |
+| DFlash 2 草稿器 | fc、q、k、v、o、gate、up、down Q8_0；卷积的 kernel 投影与选择器 BF16；在 int8 head 上，草稿词表经一个 2 位副本筛选、每个位置最佳分数附近的行被精确打分（仅草稿：目标验证每个草稿） |
 | KV 缓存 | fp16（默认）、int8 或 nvfp4（经 FWHT-256 旋转、然后 E2M1 码带每 16 值一个 E4M3 规模；[KV 缓存](#kv-缓存)）；`k8v4` 与 `k8v5` 被接受、在本模型上未测 |
 
 ## 张量模式
@@ -151,6 +151,10 @@ multilingual 上，所以解码保留 A16。1,024 token 或更多的提示词读
 在同一批行上配对（2,000 次对话 bootstrap 重采样、1 个标准误），均衡构建把 KLD 改变 -0.00029 ± 0.00025、top-1 改变 +0.017 ± 0.034 点：没有可测的差别。只有 7 条长对话（4,011 行）有 1,024 token 或更大的提示词、那里精度可能改变。在那些上，KLD 改变 -0.00336 ± 0.00195、top-1 改变 +0.025 ± 0.410 点（4 条更低、3 条更高，都在 95% 区间内），所以套件在那里显示不出小效应。
 
 速率派生自硬件属性与启动时主机链路测量（`--reproducible` 下仅驱动链路事实），没有启动 kernel 微探测，所以按层的拆分跨启动是确定的。
+
+在 peer 侧 FP32 归约（`PeerShare::Reduce`）在固定的原始返回专家拆分下严格降低建模层级时间的层上，
+peer 在交回之前加总它的加权专家输出、改变 FP32 加总次序而不移动卡之间的专家；417 条对话的配对质量套件
+结果在 [peer 侧提示词归约](qwen4-35b-a3b-peer-reduce.md)。
 
 ```sh
 basalt-bench --model Qwen4-35B-A3B-NVFP4.basalt --quality ref_qwen4_35b_assistant.safetensors --quality-max-context 36864 -o json -- --gpu 0,1 --gpu-mode peer --expert-cache 5120 --prefill 2048 --adapt-swaps 0 --peer-adapt-swaps 0

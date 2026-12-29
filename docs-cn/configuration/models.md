@@ -1,6 +1,6 @@
 # 模型与路由
 
-> 译自 [docs/configuration/models.md](../../docs/configuration/models.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/models.md](../../docs/configuration/models.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 多个模型共享一台服务器。请求的 `model` 字段挑一个，同一时刻只加载一个，除非 [`max-loaded-models`](#同时加载多个模型) 允许更多。切换（swap）结束一个引擎进程并启动下一个，或者把它[驻留](#在-ram-中驻留模型)起来。
 
@@ -42,14 +42,14 @@
 
 ## 请求与轮次
 
-在所有 API 上，请求的 `model` 是别名或文件名。任何别的名字都是 404；配置了多个模型时，压根不带名字也是 404。只配置一个模型时，请求可以省略 `model` 或传 null，由该模型应答。`/v1/models` 显示 `loaded`、`loading`、`unloaded` 或 `failed`。已检查模型的那一行还给出其上下文 `context_length`（在 `meta.n_ctx` 旁）与其模板接受的推理档位 `reasoning.supported_efforts`，这两个字段沿用 OpenRouter /models 的形状：档位从高到低排列、`none`（关思考）在最后，因此已在解析 OpenRouter 列表的客户端可以照读。档位从模型自己的模板读出：渲染结果相同的客户端档位算一个等级、是客户端档位时以方言自己的档位名命名（Qwen4 的行列 `xhigh`、`high`、`low`、`none`，Muse Glimmer 1.5 的行列 `xhigh`、`high`、`medium`、`low`、`none`，ERNIE 5.5 的行列 `high`、`medium`、`low`、`none`；`max` 这样的别名档位与 Qwen4 的 `medium` 在请求里仍被接受）；`minimal` 只在模板有那个等级时列出。`reasoning.default_effort` 是不点名 effort 的请求得到的等级：所列档位之一（设了 `--reasoning-effort` 就用它、否则用模板自己的默认），思考默认关时为 `none`，没有 effort 等级的模型为 `null`（它唯一的档位是 `none`）。模型为 `kv` 接受的 KV 缓存格式是该行的 `kv` 对象：`supported` 列出它们、默认值在最前，`default` 点名默认值，`experimental` 列出其中属实验性的受支持格式（没有则为空），例如 `"kv": {"supported": ["fp16", "int8", "k8v5"], "default": "fp16", "experimental": ["k8v5"]}`。不接受 `kv` 的模型没有这个字段。每个模型在引擎里声明一次它的列表，[配置表](index.md#上下文与-kv-缓存)的 `kv` 行与之相符。尚未检查的模型行只带配置里的上下文。
+在所有 API 上，请求的 `model` 是别名或文件名。模型或适配器别名优先于匹配的文件名，即使那个条目仍在启动或检查失败。从包里读出的名字与别名冲突时，给那个包它自己的别名。包的检查完成后它自己的名字优先于其他文件名；启动期间用显式别名稳定路由。有多个名字时，聊天请求必须指名模型。只有一个名字时，聊天请求可以省略 `model`、传 null 或用不同的非空白名字。`/v1/models` 显示 `starting`、`loaded`、`loading`、`unloaded` 或 `failed`。已检查模型的那一行还给出其上下文 `context_length`（在 `meta.n_ctx` 旁）与其模板接受的推理档位 `reasoning.supported_efforts`，这两个字段沿用 OpenRouter /models 的形状：档位从高到低排列、`none`（关思考）在最后，因此已在解析 OpenRouter 列表的客户端可以照读。档位从模型自己的模板读出：渲染结果相同的客户端档位算一个等级、是客户端档位时以方言自己的档位名命名（Qwen4 的行列 `xhigh`、`high`、`low`、`none`，Muse Glimmer 1.5 的行列 `xhigh`、`high`、`medium`、`low`、`none`，ERNIE 5.5 的行列 `high`、`medium`、`low`、`none`；`max` 这样的别名档位与 Qwen4 的 `medium` 在请求里仍被接受）；`minimal` 只在模板有那个等级时列出。`reasoning.default_effort` 是不点名 effort 的请求得到的等级：所列档位之一（设了 `--reasoning-effort` 就用它、否则用模板自己的默认），思考默认关时为 `none`，没有 effort 等级的模型为 `null`（它唯一的档位是 `none`）。模型为 `kv` 接受的 KV 缓存格式是该行的 `kv` 对象：`supported` 列出它们、默认值在最前，`default` 点名默认值，`experimental` 列出其中属实验性的受支持格式（没有则为空），例如 `"kv": {"supported": ["fp16", "int8", "k8v5"], "default": "fp16", "experimental": ["k8v5"]}`。不接受 `kv` 的模型没有这个字段。每个模型在引擎里声明一次它的列表，[配置表](index.md#上下文与-kv-缓存)的 `kv` 行与之相符。尚未检查的模型行只带配置里的上下文。
 
 客户端会等过切换，不会因此收到 503。流式响应在等待期间每 10 秒发送 keep-alive 注释。
 
 - 对已加载模型的请求在没有等待者时立即运行。一旦有对别的模型的请求在等，后到的请求排在它后面。
 - 队首决定下一个模型；其切换在运行中的请求结束后开始。该模型一口气接走当时为它排队的所有请求，作为一个批次。
 - [同时加载多个模型](#同时加载多个模型)时，一个请求只排在需要它的模型离开的请求后面。
-- 加载失败对其批次回一个点名该模型的 503，队列继续。加载尝试两次。只有一个模型时，启动加载失败会结束服务器。
+- 加载失败对其批次回一个点名该模型的 503，队列继续。引擎在 `READY` 之前退出且对那次尝试没有有用的日志行时，服务器在其可用时报告退出状态。swap 至多两次加载尝试。只有一个模型时，启动加载失败会结束服务器。
 
 ## 同时加载多个模型
 

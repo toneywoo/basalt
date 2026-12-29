@@ -1,6 +1,6 @@
 # Inkling 2 Mini 精度
 
-> 译自 [docs/precision/inkling2.md](../../docs/precision/inkling2.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/inkling2.md](../../docs/precision/inkling2.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Inkling 2 Mini 在哪里舍入以及它的输出如何比较。指南：[Inkling 2 Mini](../models/inkling2.md)。
 方法：[质量套件](quality-suite.md)（首选）。本页上的 KLD、PPL 与 top-1 数字是用 [wikitext KLD](quality.md#wikitext-kld) 测的。
@@ -19,7 +19,7 @@ Inkling 2 Mini 在哪里舍入以及它的输出如何比较。指南：[Inkling
   模型的真 BF16 KLD 比。
 - **专家是发布的位。** 第 0 到 19 层原样保留发布的 NVFP4 码与规模；第 20 到 23 层在 MX8 包里逐位保留发布的
   MXFP8 码与 UE8M0 规模、在 DQ8 包里以那些值的 Q8_0。
-- **草稿不改变输出。** 带草稿的贪心解码给出普通解码的 token。
+- **[草稿](#草稿)。** 目标验证每个草稿。如果起草器改变哪些专家放得进卡上，贪心 token 在不同启动之间可能不同。
 
 ## 权重
 
@@ -237,6 +237,10 @@ INT8 行写入器奇偶对 257 行宽度 128 匹配 CPU 参考。反量化最大
 钉住放置的 ABBA（`basalt-bench -t conv -p 16384 -r 1 --seed 20261122 --spec 5 --max-context 32768 --expert-cache 900`、250 W 的 RTX 5070）：`--kv nvfp4` 平均 46.38 tok/s（41.31 ms/窗口、24.21 passes/s、75.5% 接受、1.22 草稿长、5,254 tok/s 16K prefill）、对 `--kv fp8` 的 46.24 tok/s（39.66 ms/窗口、25.22 passes/s、73.7% 接受、1.13 草稿长、5,184 tok/s 16K prefill）。`--max-context 131072` 不带 `--expert-cache` 时，`--kv nvfp4` 在卡上放 4.5 GiB 权重、对 `--kv fp8` 的 3.7 GiB（+0.8 GiB）、在 50K、75K 与 112K 提示词的 50% 深度通过针检索、并以 4,361、4,032 与 3,468 tok/s 读提示词、对 FP8 的 3,729、3,387 与 3,158 tok/s。
 
 ## 草稿
+
+比较 `--spec 1` 与开启起草之前，先比较启动时的专家计数。起草器在主卡上为它的权重、缓冲与 K/V 占用空间。被挤到 CPU 的专家可能舍入不同。上下文增长时也要检查 `elastic spill` 行。卡可以为 K/V 让出专家副本。
+
+MX8 包带 FP8 K/V 时，在每个专家都在卡上的情况下，普通解码与 DSpark（`--spec 5`）在四个提示词（8,192、32,768、131,072 与 250,000 token）各自之后的全部 128 个贪心 token 上一致。在专家也在 CPU 上的一次 peer 运行中，开启起草后启动时的 CPU 计数从 1,095 升到 1,354。首批差异分别在从 1 数起的第 8、16、10 与 16 个 token。这两次运行同时改变了起草与放置，所以仅凭这些差异不能认定验证错误。
 
 DSpark 草稿器只提议；目标检查每个草稿、且解码行在任何窗口中舍入相同。在
 运行的检查中草稿器的 K/V 在 fp16（prose、struct 与对话、短与 16K-token 提示词之后、以及一个 2,405-token

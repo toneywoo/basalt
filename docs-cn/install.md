@@ -1,6 +1,6 @@
 # 从发布版安装 Basalt
 
-> 译自 [docs/install.md](../docs/install.md)｜基线 commit `ff8d633`（2026-12-21 随上游 main 新译，v0.10.0 发布）｜2026-12-21 译｜[索引与约定](INDEX.md)
+> 译自 [docs/install.md](../docs/install.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-21 译｜[索引与约定](INDEX.md)
 
 这个演练用一块 Blackwell GPU 和一台 x64 电脑。Arm64 电脑请用 [Arm64 指南](arm64.md)。在 Linux 上用终端、在 Windows 上用 PowerShell。一次运行一条命令、在第一个错误处停下。
 
@@ -41,13 +41,17 @@ uv tool run --from huggingface-hub hf download jesdga/Qwen4-35B-A3B-Basalt Qwen4
 }
 ```
 
-| 系统 | 启动服务器 |
-| --- | --- |
-| Windows | `.\bin\basalt.exe serve --config basalt_config.json` |
-| Linux | `./bin/basalt serve --config basalt_config.json` |
+先运行[配置检查](configuration/config-check.md)。启动服务器之前修复它报告的任何设置。
+
+| 系统 | 检查文件 | 启动服务器 |
+| --- | --- | --- |
+| Windows | `.\bin\basalt.exe config check basalt_config.json` | `.\bin\basalt.exe serve --config basalt_config.json` |
+| Linux | `./bin/basalt config check basalt_config.json` | `./bin/basalt serve --config basalt_config.json` |
 
 ## 4. 检查它能工作
 
 让终端开着。在浏览器里访问 <http://127.0.0.1:8080/health>。服务器可能在权重就绪之前就能应答。刷新直到 `loaded` 为 true。服务器退出时，在终端里找第一个错误。包缺失时，把 `models` 里的文件名对着 JSON 文件里的路径检查。
 
-把你的 OpenAI 兼容客户端的 base URL 设为 `http://127.0.0.1:8080/v1`、模型设为 `qwen4`。或者从第二个终端发送[示例请求](README.md#快速开始)。在第一个终端里用 Ctrl+C 停止服务器。下次重新打开同一个文件夹、只运行第 3 步里的启动命令。
+在 <http://127.0.0.1:8080> 打开[网页控制台](console.md)并发送一条消息。
+
+把你的 OpenAI 兼容客户端的 base URL 设为 `http://127.0.0.1:8080/v1`、模型设为 `qwen4`。或者从第二个终端发送[示例请求](README.md#尝试聊天)。在第一个终端里用 Ctrl+C 停止服务器。下次重新打开同一个文件夹、只运行第 3 步里的启动命令。

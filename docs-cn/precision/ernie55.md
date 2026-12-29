@@ -1,6 +1,6 @@
 # ERNIE-5.5-Flash 精度
 
-> 译自 [docs/precision/ernie55.md](../../docs/precision/ernie55.md)｜基线 commit `be8125f3b`｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/ernie55.md](../../docs/precision/ernie55.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 ERNIE-5.5-Flash 在哪里舍入以及它的输出如何比较。指南：[ERNIE-5.5-Flash](../models/ernie55.md)。
 方法：[质量套件](quality-suite.md)。
@@ -41,9 +41,9 @@ ERNIE-5.5-Flash 在哪里舍入以及它的输出如何比较。指南：[ERNIE-
 
 | 阶段 | 格式 | 算术 |
 | --- | --- | --- |
-| 被路由专家（解码、GPU 0 与 peer GPU） | MXFP4（`type 39`） | `q8_1` 激活（`native_mmvq` / `iq_kernels`）、F32 累加、SiTU-GLU softcap `4.0 / 25.0` |
-| 被路由专家（解码、CPU 上的 RAM） | MXFP4（`type 39`） | 经 AVX2 / AVX-VNNI `vpdpbusd` 的 `q8_0` 激活（`mxfp4_avx2*`、逐位 `ggml_vec_dot_mxfp4_q8_0`）、F32 求和、SiTU-GLU `4.0 / 25.0` |
-| 被路由专家（提示词分块、`R` 至 `8192`） | MXFP4（`type 39`） | `q8_1` 激活经 GPU 0 与 50/50 双 GPU `PeerShare` 上的 Tensor-Core MMQ（`prefill::mmq::Context`）、F32 累加 |
+| 被路由专家（解码、GPU 0 与 peer GPU） | MXFP4（`type 39`）或 STQ `PAIR1` / EXL3（`v8`） | MXFP4：`q8_1`（`native_mmvq` / `iq_kernels`）；STQ/EXL3：主卡与 peer 卡上的 `exl3_expert_grouped_v8`、F32 累加、SiTU-GLU softcap `4.0 / 25.0` |
+| 被路由专家（解码、CPU 上的 RAM） | MXFP4（`type 39`）或 STQ `PAIR1` / EXL3（`v8`） | MXFP4：AVX2 / AVX-VNNI 的 `q8_0`（`mxfp4_avx2*`）；STQ/EXL3：`stq_pair_avx2` / `avx2_vnni` / `avx512` / `neon`、F32 求和、SiTU-GLU `4.0 / 25.0` |
+| 被路由专家（提示词分块） | MXFP4（`type 39`）或 STQ `PAIR1` / EXL3（`v8`） | MXFP4：`q8_1` Tensor-Core MMQ（`prefill::mmq::Context`）与 `PeerShare`；STQ/EXL3：融合的 `exl3_expert_grouped`（每专家 `<= 24` 行）或重叠的 FP16 反量化 + cuBLAS FP16 GEMM（每专家 `> 24` 行），主卡与 `StqPeerPrefill`、F32 累加 |
 | Q8_0 稠密投影与输出 head | Q8_0 | 解码：`q8_1` MMVQ（PDL 融合）；提示词：Q8_0 MMQ / cuBLAS、F32 logits |
 | 路由器 | GPU 上的 BF16 权重（文件中 F32） | F32 logits + 偏置、双调 top-10 选择（平局取更低的专家 id、经奇偶检查） |
 | mHC 残差、范数、VHA PostMix | F32 | F32 |
@@ -131,15 +131,35 @@ ERNIE-5.5 接上两个选装的解码路由标志（[质量](quality.md#有损�
 因为 ERNIE-5.5 在 42 个 MoE 层的 512 个专家上路由 top-10，批量 prefill 与
 恢复解码之间的小浮点差异偶尔可以在近平局 token 上翻转一个边界专家、同时保持高的首 token 一致率。
 
+## STQ-Trellis（`PAIR1` v8）包
+
+`ERNIE-5.5-Flash-Preview-STQ-2.750bpw-v2.basalt`（`108.51 GiB` / `116,512,631,166` 字节、被路由专家 `87.12 GiB`、SHA-256 `6f4fa6a396f35b3d137a8767a243ed8d4d66f2b22af51ecbcd068aa041adf0dd`）直接从纯 BF16（`baidu/ERNIE-5.5-Flash-Preview-BF16`）把全部 42 个 MoE 层 × 512 个被路由专家量化为按专家的混合速率 STQ-Trellis `PAIR1`（平均 `2.750 bpw`），对着 `ERNIE-5.5-Flash-Preview-MXFP4.basalt`（`155.27 GiB`）把包缩小 `46.8 GiB`（`-30.1%`），同时逐位保留 `gguf` 稠密主干、3 段 `DSpark` 草稿器与分词器。
+
+- **关于对 `MXFP4` 参考地板的 KLD 的重要说明：** 因为 Basalt 无法把约 `560 GB` 的纯 BF16 检查点直接加载为 KLD 参考（`jesdga/basalt-kld-bases` 里不存在 `ernie55-bf16-base.kld`），ERNIE-5.5 的 KLD 目前只能对着 4 位的 `ERNIE-5.5-Flash-Preview-MXFP4.basalt` 包打分。因为 STQ 专家直接从纯 `BF16` 而非从 `MXFP4` 量化，固有的 `BF16 <-> MXFP4` 分歧给每个原始 KLD 值加了一个不可避免的基线地板（即使无损的 BF16 原件对着 `MXFP4` 也会显示可观的 KLD 地板）。要没有参考噪声的客观图景，请考虑**无参考的 WikiText-2 `PPL-Ratio`（`1.0903×`、`+0.0864` Nats）**，连同下面的多领域 Top-1 一致率与中位 KLD。
+
+下面的全部测量都在 `ERNIE-5.5-Flash-Preview-STQ-2.750bpw-v2.basalt` 上以 `--kv fp16` 与 `0%` NVMe 溢出（`21,504 / 21,504` 专家）运行：
+
+| 套件 | 范围 | 关键无参考 / 一致指标 | 对 `MXFP4` 参考的原始 KLD\* |
+| --- | --- | --- | --- |
+| WikiText-2 `KLD-100`（`--kld 100 --kld-t 1`） | `100` 块（`25,500` 行） | **`PPL-Ratio = 1.0903×`**（`2.5508 ± 0.0333` 对 `MXFP4 2.3396`、`+0.0864` Nats） | `mean 0.3782`（`med 0.0300`、`p99 4.138`）、`Top-1 = 83.77%` |
+| 多领域质量套件（`--quality-max-context 16384 --quality-role assistant --quality-boot 2000`） | `36/36` 条对话（`13,075` 助手行） | **`Top-1 = 93.58% ± 0.70%`**、**`med KLD = 0.000016`**、`PPL-Ratio = 1.1560 ± 0.0278` | `mean 0.1502 ± 0.0249`（`p90 0.183`、`p95 0.776`、`p99 3.356`） |
+| 长生成稳定性与 DSpark | 多轮编码（`4,774` 与 `7,047` 生成 tok）+ `basalt-bench` | **`0` 次严重退化循环**（`finish=stop`）、**`99.40%` DSpark `struct` 接受**（`7.55` tok/趟） | — |
+
+\* 包含不可避免的 `BF16 <-> MXFP4` 参考地板。对着相同的 `MXFP4` 参考与被取代的实验性 `v1`（`2.500 bpw`）包相比，`2.750bpw-v2` 把原始 WikiText-2 `KLD-100` 降低 `-26.0%`（`0.5111 -> 0.3782`）、把多领域平均 KLD 降低 `-12.3%`（`0.1712 -> 0.1502`）、把中位 KLD 降低 `-35.7%`（`0.000025 -> 0.000016`）、并把多领域 Top-1 提高 `+0.64 pp`（`92.94% -> 93.58%`）。
+
 ## 参考与验证
 
 - **kernel 与 CPU 奇偶（`-DWERROR=ON`）：**
-  - `ernie55_kernels_parity`：**65/65 通过**（HCA Q-RMSNorm、GQA HCA、并行 `hca_compress`、64-head fast128 与 BF16 Tensor-Core
+  - `ernie55_kernels_parity`：**0 失败**（HCA Q-RMSNorm、GQA HCA、并行 `hca_compress`、64-head fast128 与 BF16 Tensor-Core
     闪电索引器、确定性基数 top-K、MLA-DSA 与 FP8/FP16 预吸收 MLA、提示词 SGEMM 对解码 BF16 路由器、mHC、
-    SiTU-GLU、PDL 融合解码 kernel、双调路由器）。
-  - `ernie55_dspark_parity`：**5/5 通过**。
+    SiTU-GLU、STQ 提示词辅助 `gather_f32_to_f16` / `cast_f32_to_f16` / `gather_f16` / `situ_glu_interleaved_f16`、PDL 融合
+    解码 kernel、双调路由器）。
+  - `ernie55_dspark_parity`：**7/7 通过**。
   - `ernie55_pack_test` 与 `ernie55_pretok_test`：**0 失败**（严格的必需键验证、硬编码的 kernel 维度检查、
-    共享 `cache_layout.hpp` 跨距、精确 BF16 路由器检查、真实包打开）。
+    共享 `cache_layout.hpp` 跨距、精确 BF16 路由器检查、v8 按专家 STQ `PAIR1` 解析、码本隔离、STQ peer
+    预填充拆分规划器检查）。
+  - `stq_pair1_parity`（CPU）与 `exl3_gpu_parity`（GPU）：**0 失败**（PAIR1 + SiTU-GLU `4.0 / 25.0` 逐位精确的 `native_gu_rows`
+    与 `exl3_expert_grouped` / `exl3_expert_grouped_v8` 奇偶）。
   - `native_expert_parity --mxfp4`：**0 失败**（跨 `nt = 1..8` 逐位 `memcmp == 0`、AVX2 与 AVX-VNNI）。
   - `prompt_cache_resume_drift_test.py`：**通过**（短与长后缀上的缓存恢复对完整重算）。
   - `conversation_store_test` 与 `conversation_cache_test`：**通过**（混合 HCA `ratio=128` + DSA 多块往返；15,307 项检查）。

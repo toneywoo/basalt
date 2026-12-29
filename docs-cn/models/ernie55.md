@@ -1,6 +1,6 @@
 # ERNIE-5.5-Flash
 
-> 译自 [docs/models/ernie55.md](../../docs/models/ernie55.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/ernie55.md](../../docs/models/ernie55.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 百度的 **ERNIE-5.5-Flash-Preview**（[Hugging Face](https://huggingface.co/baidu/ERNIE-5.5-Flash-Preview)，Apache-2.0 预览权重）。运行命令与任何模型相同：`basalt serve PACK`。它与其他模型支持的对比：[模型](index.md)。舍入与质量：[精度](../precision/ernie55.md)。
 
@@ -32,6 +32,28 @@ python3 tools/convert/dspark_ernie55_attach.py \
 - 稠密投影（`gguf`，`11.08 GiB`）：128×128 分块 FP8 投影一次性舍入为 `Q8_0`；`token_embd`、`output` head、compressor 投影与索引器 `wk` / `weights_proj` / `flash_gate` 为 `BF16`；norm、mHC 混合器、sinks 与 routers 为 `F32`。
 - 随包的 DSpark 草稿器（`dspark`，`10.28 GiB`）：约 15 秒挂上，无需重新转换主模型（`--undo-dir DIR` 为 `--roll-back` 保留回滚状态）。
 
+### 社区 STQ 包
+
+STQ-Trellis（`PAIR1`、`experts.layout` v8）包直接从纯 BF16（`baidu/ERNIE-5.5-Flash-Preview-BF16`）把 42 × 512 个被路由专家中的每一个单独量化在 1.50 至 4.00 bpw 之间，同时让 `gguf` 稠密投影（`11.08 GiB`）、随包 DSpark 草稿器（`10.28 GiB`）与分词器（`0.04 GiB`）与 MXFP4 基础包逐位相同。发布于 [Hugging Face](https://huggingface.co/florian862-art/ERNIE-5.5-Flash-Preview-STQ-Basalt)（[精度](../precision/ernie55.md#stq-trellis-pair1-v8-包)）：
+
+| 包 | 被路由专家平均 bpw | 磁盘 | 加载（RAM + 显存） | 系统 RAM |
+|---|---:|---:|---:|---|
+| `ERNIE-5.5-Flash-Preview-STQ-2.750bpw-v2.basalt` | 2.750 | 108.51 GiB | 105.9 GiB | 128–192 GB |
+
+SHA-256：`6f4fa6a396f35b3d137a8767a243ed8d4d66f2b22af51ecbcd068aa041adf0dd`（被路由专家 `87.12 GiB`、对 MXFP4 `133.88 GiB` 为 `-34.9%` / 总计 `-46.8 GiB`（`-30.1%`）、`128–192 GB` RAM + `>= 16 GB` GPU 上 `0%` NVMe 溢出；被取代的实验性 `v1` 归档在 Git 标签 `v1` 下）。
+
+```sh
+hf download florian862-art/ERNIE-5.5-Flash-Preview-STQ-Basalt ERNIE-5.5-Flash-Preview-STQ-2.750bpw-v2.basalt --local-dir models
+```
+
+在一块 GPU、两块 GPU 的 `split` 模式、或多 GPU `peer` 模式上运行（包括紧凑的 v8 peer 槽与带 FP16 激活传递的并行 `StqPeerPrefill`；`--kv fp8` 是默认、显存放得下时用 `--kv fp16`）：
+
+```sh
+bin/basalt serve models/ERNIE-5.5-Flash-Preview-STQ-2.750bpw-v2.basalt
+bin/basalt serve models/ERNIE-5.5-Flash-Preview-STQ-2.750bpw-v2.basalt --gpu 0,1 --gpu-mode split
+bin/basalt serve models/ERNIE-5.5-Flash-Preview-STQ-2.750bpw-v2.basalt --gpu 0,1 --gpu-mode peer
+```
+
 ## 架构
 
 `ernie55` 架构（代码在 `src/models/ernie55/`）：43 层（1 稠密 + 42 Latent MoE），mHC 4 流 Sinkhorn-Knopp 残差，混合注意力：
@@ -43,7 +65,9 @@ python3 tools/convert/dspark_ernie55_attach.py \
 
 ## 内存
 
-- **加载占用：** 共约 `152.6 GiB`（约 `9.1 GiB` GPU 0 稠密/KV/DSpark + 其余专家分布在 GPU 0、对等 GPU 与页锁定系统 RAM）。16–32 GB GPU 建议 192 GB 系统 RAM（`--ram-reserve-mib` 为操作系统与服务守卫预留主机 RAM）。
+- **加载占用：**
+  - **MXFP4（`155.27 GiB`）：** 共约 `152.6 GiB`（约 `9.1 GiB` 稠密/KV/DSpark + 其余专家分布在多块 GPU 与页锁定系统 RAM）；16–32 GB GPU 建议 192 GB 系统 RAM（`--ram-reserve-mib` 为操作系统与服务守卫预留主机 RAM）。
+  - **STQ `2.750 bpw`（`108.51 GiB`）：** 共约 `105.9 GiB`（被路由专家 `87.12 GiB` + `Q8_0/BF16` 稠密主干、KV 与 `10.28 GiB` DSpark 分布在多块 GPU 与页锁定 RAM），在 `128–192 GB` 系统 RAM + `>= 16 GB` GPU 上以 `0%` NVMe 溢出运行。
 - **上下文（`--max-context`）：** `1,024` 至 `1,048,576`（默认 `8,192`，原生 YaRN）。
 - **每位置 KV 缓存（`--kv`）：**
   - `fp8`（默认）：约 `4.5 KB / token`（128:1 压缩 HCA + FP8 MLA-DSA + MXFP4 索引键）——`262,144` 上下文约 `1.13 GiB`。
@@ -56,8 +80,8 @@ python3 tools/convert/dspark_ernie55_attach.py \
 
 `gpu` 指名 1 至 6 块卡（[GPUs](../configuration/gpus.md)）：
 
-- **单卡（`"gpu": "0"`）：** 稠密权重、KV 缓存与最热的被路由专家在 GPU 0；其余专家住在页锁定 RAM，与 GPU 0 并行在 CPU 池上运行（多行 AVX2 / AVX-VNNI `vpdpbusd` MXFP4 内核）。
-- **peer（`"gpu": "0,1", "gpu-mode": "peer"`）：** 至多 6 卡（主 + 5 副）。每块副卡持有一段连续的 MoE 层专家，解码期间计算其常驻专家，并经 PCIe 计算 RAM 专家中多 token 优先的一份份额；每个提示词层的 MoE 工作与持有该层块的 peer 分：peer 经它自己的链路计算它自己的专家与 RAM 专家的一份份额，按每卡的链路与 SM 时钟计价（`ExpertTier::peer_take`）。最适合强不对称组合（如大主卡配较小/较慢副卡）或 3 至 6 卡。
+- **单卡（`"gpu": "0"`）：** 稠密权重、KV 缓存与最热的被路由专家在 GPU 0；其余专家住在页锁定 RAM，与 GPU 0 并行在 CPU 池上运行（多行 AVX2 / AVX-VNNI `vpdpbusd` MXFP4 内核，或 AVX2 / AVX-VNNI / AVX-512 / NEON STQ `PAIR1` 内核）。
+- **peer（`"gpu": "0,1", "gpu-mode": "peer"`）：** 至多 6 卡（主 + 5 副），MXFP4 与 STQ `v8` 包皆可。每块副卡持有一段连续的 MoE 层专家（STQ `v8` 上为 256 字节对齐的紧凑按专家槽），解码期间计算其常驻专家，并经 PCIe 计算 RAM 专家中多 token 优先的一份份额；每个提示词层的 MoE 工作与持有该层块的 peer 分：经 `PeerShare`（MXFP4，带跨层 `PeerShare::prepare()` 预读）或并行 `StqPeerPrefill`（STQ `v8`，带速率均衡的 RAM 拆分与 `>= 64` token 分块的 FP16 激活传递），按每卡的链路与 SM 时钟计价（`ExpertTier::peer_take`）。最适合强不对称组合（如大主卡配较小/较慢副卡）、3 至 6 卡、或长上下文 STQ 预填充。
 - **split（`"gpu": "0,1", "gpu-mode": "split"`）：** 双卡层拆分。卡 0 跑嵌入与层 `0..cut-1`，卡 1 跑层 `cut..42` 连同输出 head、采样与 DSpark 草稿器（做草稿时 `cut <= 40`）；每卡在一个共享 CPU 专家池上跑自己的专家层级与 `DecodeMoe` 图，4 流 mHC 状态经 P2P 跨越切割点（非 P2P 时经钉住的暂存）。自动切割从实时空闲显存出发、略抬高早期 MoE 层的权重，以均衡两卡的命中率。最适合两块对称的较小卡（如两块 16 GB 卡），此时拆分稠密权重与 KV 缓存换来的是两卡上比主卡小 LRU 更深的动态 LRU 层级；强不对称组合上 `peer` 仍更快。
 - **`tensor`：** 拒绝。
 
@@ -128,3 +152,34 @@ python3 tools/convert/dspark_ernie55_attach.py \
 | **解码 @ `16K / 24K` ctx** | **40.9 / 42.0 t/s** | `ctx=65536` |
 | **DSpark 草稿延迟** | **4.27 ms** | `conv --spec 3` |
 | **CPU MXFP4 内核（单线程、2-tok down）** | **700 µs（8.95 GB/s）** | 对 ggml（`5805 µs`）**8.3×**，逐位 `memcmp == 0` |
+
+### STQ-Trellis `2.750 bpw`（`ERNIE-5.5-Flash-Preview-STQ-2.750bpw-v2.basalt`）
+
+#### 双 16 GB 桌面对比（`--kv fp8`、无损路由：1-GPU、`peer` 与 `split`）
+
+在 2× RTX 5070 Ti（各 `16 GB`、`250 W`）+ 192 GB DDR5-6200 机器上测得（同一构建、`--max-context 32768 --pool-workers 20 --seed 42`、`0%` NVMe 溢出）：
+
+| 指标 | MXFP4（`155.27 GiB`、`peer`） | STQ `2.750 bpw`（`1-GPU`） | STQ `2.750 bpw`（`peer`） | STQ `2.750 bpw`（`split`） |
+|---|---:|---:|---:|---:|
+| 被路由专家 | `133.88 GiB` | `87.12 GiB` | `87.12 GiB` | `87.12 GiB` |
+| 加载（RAM + 显存） | `152.6 GiB` | `105.9 GiB` | `105.9 GiB` | `105.9 GiB` |
+| 加载时间（权重 / READY） | `36 s / 41 s` | `24 s / 29 s` | `24 s / 28 s` | `26 s / 30 s` |
+| 显存专家（总计） | `3,066`（`714` + `2,352`） | `1,050` | `4,536`（`1,050` + `3,486`） | `4,558`（`2,380` + `2,178`） |
+| `pp512` | — | `249 t/s` | **`292 t/s`** | — |
+| `pp2048` | — | `632 t/s` | **`729 t/s`** | — |
+| `pp8192` | `1,243.0 t/s` | — | **`1,325 t/s`** | `1,185 t/s` |
+| `pp16384` | `751 t/s`\* | — | **`1,387 t/s`** | `1,317 t/s` |
+| `tg conv` | `39.9 t/s` | `36.9 t/s` | `55.0 t/s` | **`58.4 ± 1.1 t/s`**（`-r 3`） |
+| `tg struct` | `78.2 t/s` | `62.9 t/s` | `81.1 t/s` | **`149.8 ± 0.5 t/s`**（`-r 3`） |
+| `tg prose` | `43.4 t/s` | `43.1 t/s` | `56.5 t/s` | **`67.5 ± 1.0 t/s`**（`-r 3`） |
+
+\* MXFP4 `pp16384` 来自上表早先的 `basalt-bench` 基线；MXFP4 列的 `pp8192` 与 `tg` 值是 `250 W` 下配套的 4 次 ABBA 验证中两次运行的候选均值（`B1`/`B2`）。在两块对称的 16 GB 卡上，`--gpu-mode peer` 在长上下文 STQ 预填充上领先（`pp8192` 上对 MXFP4 `peer` `+6.6%`、对 STQ `split` `+11.8%`，`pp16384` 上对 `split` `+5.3%`，以及对 1-GPU `tg conv` `+49%` / `tg struct` `+29%` / `tg prose` `+31%`），而 `--gpu-mode split` 在解码上领先（对 MXFP4 `peer` `tg conv` `+46%`、`tg struct` `+92%`、`tg prose` `+56%`）。
+
+#### 双 GPU 工作站（`--gpu-mode split --kv fp16`、`0%` 溢出、`21,504 / 21,504` 专家）
+
+| 测试 | 吞吐 | 接受 % | 草稿长度 |
+|---|---:|---:|---:|
+| `pp16384`（`16,608` tok） | **3,039 t/s** | — | — |
+| `tg conv` | **108.4 t/s** | 53.95% | 3.04 |
+| `tg struct`（`6,261` tok） | **266.3 t/s** | 99.40% | 6.58（`7.55` tok/趟） |
+| `tg prose` | **108.0 t/s** | 45.54% | 3.00 |

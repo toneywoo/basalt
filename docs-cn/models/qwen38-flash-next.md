@@ -1,6 +1,6 @@
 # Qwen3.8-Flash-Next
 
-> 译自 [docs/models/qwen38-flash-next.md](../../docs/models/qwen38-flash-next.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/qwen38-flash-next.md](../../docs/models/qwen38-flash-next.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 运行命令与任何模型相同：`basalt serve PACK`。它与其他模型支持的对比：[模型](index.md)。舍入与质量：[精度](../precision/qwen38-flash-next.md)。
 
@@ -26,7 +26,7 @@ EXL3 包由 ExLlamaV3 的 EXL3 量化在本地转换、不发布：[模型文件
   - `peer`（至多四卡）：主卡运行每一层；每块副卡持有主卡不持有的专家，在每个解码窗口计算其行及其在每个提示词分块中的份额，并读长提示词的一部分层。副卡剩余的空间放主卡最冷专家的副本，于是弹性 KV 从主卡挤掉的专家已经在副卡上（[GPUs](../configuration/gpus.md#peer-模式)）。比主卡快的副卡还分走每个 GDN 混合器与 head 的一份。peer 运行实测 BF16 KLD 0.06174 对单卡的 0.06221，top-1 91.84% 对 91.80%（[wikitext KLD](../precision/quality.md#wikitext-kld)）。
   - `split`（至多八卡）：层按 `gpu-share`（默认空闲显存）切割，每卡持有其层的稠密权重、缓存与专家；两块卡上窗口重叠（[GPUs](../configuration/gpus.md#split-模式)）。`--adapt-every` 大于 0 的拆分上，服务器每 N 个窗口跑一轮自适应，每卡的缓存换入它最常用的专家。拆分弹性 KV 及其交换仅在 Qwen4-35B-A3B 上实测。Flash-Next 跑同样的代码，未实测。
   - `tensor` 被拒绝。
-- **弹性 KV** 让一条对话扩进专家缓存、再把那空间归还。基座是有槽时 4,096 个单元、单独会话 32,768 个。按层拆分时每卡兜住它自己的层。带 `--kv-resident` 时，第一个会话把它的固定 GPU K/V 窗口保持在任何 `--kv-pool` 下限之外，而池化索引键与共享 RoPE 表按页随上下文伸缩；完整的 K/V 兜底留在钉住 RAM 里。额外槽在首次使用时取它们的 GPU 状态（包括固定 K/V 窗口，计入任何 `--kv-pool` 下限）、在其对话离开显存时归还。一个槽可以为复用保有一条空闲对话。在其他槽工作 15 秒后，它可以移入 RAM 或磁盘为专家释放空间。KV 短缺可以更提前地回收它。启动行 `elastic KV: ...` 给出数字，`elastic KV: about N cells fit in the S sessions ...` 给出上限：专家缓存降到提示词分块所需槽位之前所有会话能持有的单元数，超过即拒绝请求。单元来自预留之上的空闲显存（有槽时还要在窗口图的空间之上），再来自专家缓存的尾部。服务器的 `kv` 行以 GiB 与 token 数给出同一上限（[控制台日志](../running.md#控制台日志)），`/v1/status` 以其当前值给出 `context.elastic_kv_ceiling`（无弹性 KV 时为 null），客户端可先压缩对话。`--kv-pool N` 或 `full` 从启动结束起兜住 N 个 token（或每个槽的整个上下文）的 KV：这些单元在请求需要时不再占用显存、也不再归还，且上限把它们计入（[运行](../running.md#并发请求)）。
+- **弹性 KV** 让一条对话扩进专家缓存、再把那空间归还。基座是有槽时 4,096 个单元、单独会话 32,768 个。按层拆分时每卡兜住它自己的层。带 `--kv-resident` 时，第一个会话把它的固定 GPU K/V 窗口保持在任何 `--kv-pool` 下限之外，而池化索引键与共享 RoPE 表按页随上下文伸缩；完整的 K/V 兜底留在钉住 RAM 里。额外槽在首次使用时取它们的 GPU 状态（包括固定 K/V 窗口，计入任何 `--kv-pool` 下限）、在其对话离开显存时归还。一个槽可以为复用保有一条空闲对话。在其他槽工作 15 秒后，它可以移入 RAM 或磁盘为专家释放空间。KV 短缺、或本来会让它的分块变窄或让专家缓存塌缩的冷提示词，可以更提前地回收它。启动行 `elastic KV: ...` 给出数字，`elastic KV: about N cells fit in the S sessions ...` 给出上限：专家缓存降到提示词分块所需槽位之前所有会话能持有的单元数，超过即拒绝请求。单元来自预留之上的空闲显存（有槽时还要在窗口图的空间之上），再来自专家缓存的尾部。服务器的 `kv` 行以 GiB 与 token 数给出同一上限（[控制台日志](../running.md#控制台日志)），`/v1/status` 以其当前值给出 `context.elastic_kv_ceiling`（无弹性 KV 时为 null），客户端可先压缩对话。`--kv-pool N` 或 `full` 从启动结束起兜住 N 个 token（或每个槽的整个上下文）的 KV：这些单元在请求需要时不再占用显存、也不再归还，且上限把它们计入（[运行](../running.md#并发请求)）。
 
 ## 长提示词
 

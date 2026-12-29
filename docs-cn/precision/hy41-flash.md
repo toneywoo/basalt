@@ -1,6 +1,6 @@
 # Hy4.1-flash 精度
 
-> 译自 [docs/precision/hy41-flash.md](../../docs/precision/hy41-flash.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 新译）｜2026-12-26 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/hy41-flash.md](../../docs/precision/hy41-flash.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-26 译｜[索引与约定](../INDEX.md)
 
 Hy4.1-flash 如何对着它的 BF16 参考比较。指南：[Hy4.1-flash](../models/hy41-flash.md)。每个阶段在哪里舍入与
 缓存行布局与 [Hy4-flash](hy4-flash.md) 共享。数字用 [wikitext KLD](quality.md#wikitext-kld)。
@@ -235,3 +235,38 @@ bin/basalt-bench --model Hy4.1-Flash-STQ-4.000bpw-exp.basalt --kld 100 --kld-t 1
 | `Hy4.1-Flash-STQ-4.000bpw-exp.basalt` | 147 (57.0%, 2.32) | 353 (99.2%, 6.95) | 118 (48.2%, 1.37) |
 | `Hy4.1-Flash-STQ-3.500bpw-exp.basalt` | 142 (49.2%, 2.76) | 367 (99.1%, 6.96) | 122 (45.5%, 1.47) |
 | `Hy4.1-Flash-STQ-3.000bpw-exp.basalt` | 113 (57.6%, 2.19) | 286 (99.1%, 6.95) | 94 (50.8%, 1.29) |
+
+### 分页驱动上的提示词分块缩减
+
+在分页驱动上，把提示词分块宽度减半以容纳物理显存会执行与 `--diag-rows` 及非分页 `cudaMalloc` 减半相同的多分块循环。在一条 14,336 token 的 WikiText-2 流上（`score=14079`、256 个完整词表 `score_top=0` 行、`--diag-tier-frozen --reproducible`），`e5ae586d5d` 上自动缩减的 `4,096` 行（`--expert-cache 5740`）与 `8,192` 行（`--expert-cache 4920`）路径与基线 `ad2b9db880`（带 `--diag-rows 4096` 与 `--diag-rows 8192`）逐位匹配（`256/256` top-1、全部 30.9M 条目上 `0.000000e+00` 的平均 KL 与最大绝对 logprob 差）。
+
+因为 `hy41flash-bf16-base.kld` 用 512 token 分块（257 token 提示词、它们总是各自装得进显存），配对的 BF16 检查在 `Hy4.1-Flash-STQ-3.500bpw-exp.basalt`（`e493fa3a`）上以相同放置（`5,330` 显存槽 = `130` 家 / `240` RAM / `142` 文件 = `5,822` 溢出、`--kv fp8`、`--vram-reserve-mib 1536`、`--resident-budget-gib 32`、`--gpu 0`、参考 `hy41flash-bf16-base.kld` rev `a9683535040db0329dc217f9b307b1bec4125136`、SHA-256 `39cf1147c0f7f54b4ce370c27a9974af1681c9c24d01cabb1598cc8495c0c2bf`、基 PPL `31.7396`、100 块 / 25,500 预测、`T=1`）对照单分块 prefill 演练了一个 4 路分块拆分（`--diag-rows 64`、257 -> 64 行分块）：
+
+| 提示词路径 | 匹配 | Top-1 | KLD 均值 | 中位 | p99 | PPL / BF16 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 基线 `ad2b9db880`（单个 257 行分块） | 21,981 | 86.20% ± 0.42% | 0.23879 ± 0.01483 | 0.02753 | 4.0941 | 1.03613 ± 0.01134 |
+| 候选 `e5ae586d5d`（`--diag-rows 64` 分块） | 21,932 | 86.01% ± 0.42% | 0.24090 ± 0.01502 | 0.02773 | 4.2153 | 1.03488 ± 0.01280 |
+| 分块减单分块 ± 配对标准误 | −49 | −0.19 ± 0.16 pp | +0.00210 ± 0.00444 | +0.00020 | +0.1212 | −0.00125 ± 0.00830 |
+
+不确定度是一个来自 2,000 次整块的配对自助抽取的标准误（seed 0；95% CI：top-1 `[-0.50, +0.13]` pp、KLD 均值 `[-0.00618, +0.01112]`、PPL 比 `[-0.01756, +0.01439]`）。KLD 均值（`+0.47 SE`）与 PPL 比（`−0.15 SE`）留在一个配对标准误内、且所有 95% CI 都包含零。
+
+### 溢出模式的 RAM 命中暂存（`fetch_spill_hits`）
+
+STQ 包把专家溢到磁盘时（`file > 0`），把就绪的 RAM 命中经总线暂存进不可逐出的取回暂存会把这些被路由专家从 CPU 执行移到 GPU 执行（`0.0% -> 16.1%` 总线拷贝、CPU 份额 `27.4% -> 11.6%`），这改变了浮点累加顺序。
+
+在 `Hy4.1-Flash-STQ-3.500bpw-exp.basalt`（`e493fa3a`）上对着同样的 BF16 WikiText-2 参考（`hy41flash-bf16-base.kld`、rev `a9683535040db0329dc217f9b307b1bec4125136`、SHA-256 `39cf1147c0f7f54b4ce370c27a9974af1681c9c24d01cabb1598cc8495c0c2bf`、基 PPL `31.7396`、100 块 / 25,500 预测、`T=1`、`--kv fp8`、`--expert-cache 5330`、`--resident-budget-gib 32`、`--vram-reserve-mib 1536`、`--gpu 0`、两次运行都有 `2.8%` 文件查找的活跃 SSD 溢出）的配对检查：
+
+| 构建 | 总线拷贝 | 匹配 | Top-1 | KLD 均值 | 中位 | p99 | PPL / BF16 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 基线（`ad2b9db880`、溢出期间仅 CPU） | 0.0% | 21,981 | 86.20% ± 0.42% | 0.23879 ± 0.01483 | 0.02753 | 4.0941 | 1.03613 ± 0.01134 |
+| 候选（`b83bb0d9ad`、`fetch_spill_hits`） | 16.1% | 21,968 | 86.15% ± 0.41% | 0.24236 ± 0.01526 | 0.02749 | 4.2303 | 1.03683 ± 0.01168 |
+| 候选减基线 ± 配对标准误 | +16.1 pp | −13 | −0.05 ± 0.18 pp | +0.00357 ± 0.00364 | −0.00004 | +0.1362 | +0.00070 ± 0.00401 |
+
+不确定度是一个来自 2,000 次整块的配对自助抽取的标准误（seed 0；95% CI：top-1 `[-0.42, +0.29]` pp、KLD 均值 `[-0.00379, +0.01032]`、PPL 比 `[-0.00673, +0.00884]`）。top-1 一致率、KLD 均值与 PPL 比都留在基线的一个配对标准误内。
+
+### STQ 提示词预填充与 peer 执行
+
+全 STQ 提示词分块在 `--max-context 262144` 之上与之下使用同样的 16K/32K 分块阶梯（8K 上限只适用于 NVFP4 层）。在 `--gpu-mode peer` 下，`StqPeerPrefill` 用 `exl3_expert_grouped_v8` 批处理 peer 驻留的小专家（`<= 24` 行）、让更大的专家走与主卡相同的 FP16 反量化 GEMM 路径、并经加权和返回 FP32 输出（直接 P2P 不可用时经双缓冲钉住主机内存暂存）。主卡与 peer/split 的 STQ FP16 专家 GEMM 都经 `cublasLtMatmul`（`stq_gemm_lt.{hpp,cpp}`）执行、带显式零工作区（`split-K = 1`、`REDUCTION_SCHEME = NONE`）、匹配子分块切片（`std::min(kStqChunkRows, sp->chunk_rows())`），且每桶的 `cublasLtMatmulAlgo_t` 在主卡上于单个 `algoId` 族内只选一次、并在两卡上经 `cublasLtMatmulAlgoCheck` 检查（`StqPeerTuner` 在 `--reproducible` 下禁用）。
+
+- **配对的 WikiText-2 检查（`hy41flash-bf16-base.kld`、100 块 / 25,500 预测、`T 1`、`--kv fp16`）：** 在一个不对称 peer 配置上（RTX 5090 + RTX 5060 Ti、匹配的 `4,920` 主卡槽与 `1,025` peer 专家、零溢出），在 `cublasLt` 钉住修复之前在卡间移动专家移动了 K 归约顺序而没有移动质量：KLD 均值 `−0.00217 ± 0.00449`、top-1 `+0.071 ± 0.158` 百分点、PPL/BF16 `−0.00179 ± 0.00674`（都在 1 个配对自助标准误内）。
+- **长提示词、peer 调参器与分块预算不变性（`Hy4.1-Flash-STQ-4.000bpw-exp.basalt`、`14,151` token 提示词、`256` 贪心 token、两块 RTX 5070 Ti、CUDA 13.1、匹配放置）：** 带钉住的零工作区 `cublasLtMatmul`，`peer`（`--kv int8`、`1,271` 主卡副本 + `4,100` peer 专家）在 `--max-context 262144`（`--reproducible`）、`--max-context 524288`（`--reproducible`）与 `StqPeerTuner` 活动的 `--max-context 524288`（`23,742` 专家行 / `213` 专家在卡间移动）下产生 **0 / 30,932,992** 个不同的 logit 浮点（`sha256` `69a4c460f7b48678`、`256 / 256` 相同贪心 token），逐位匹配 `98e36aad2`。`split`（`--kv fp16`、匹配的 `191 + 118` 副本/层）在 `--max-context 262144` 与 `524288` 之间同样产生 **0 / 30,932,992** 个不同的 logit 浮点（`sha256` `964fbec439224031`）。独立的多 GPU `stq_gemm_lt` 检查确认在 `N = 1..2048`、跨 GPU 执行、`600` 对 `256+256+88` 切片与并发双线程派发下 0 个不同的位，且同会话 ABBA 吞吐量对 `98e36aad2` 持平（`pp65536` `2,055.0 → 2,053.5` t/s、`−0.07%`；`pp16384` `2,037.6 → 2,033.8` t/s、`−0.19%`；`conv` 在 `300 W` 下 `63.26 → 62.11` ms/窗口）。SM 数不同的验证（如 CUDA 13.3 上的 RTX 5090 + RTX 5060 Ti）需要在异构硬件上测试。

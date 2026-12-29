@@ -1,6 +1,6 @@
 # Qwen3.8-Flash-Next 精度
 
-> 译自 [docs/precision/qwen38-flash-next.md](../../docs/precision/qwen38-flash-next.md)｜基线 commit `c9873e392`（2026-12-22 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/qwen38-flash-next.md](../../docs/precision/qwen38-flash-next.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Flash-Next 在哪里舍入以及每个舍入花什么。指南：[Flash-Next](../models/qwen38-flash-next.md)。
 方法：[质量套件](quality-suite.md)（首选）。本页上的 KLD、PPL 与 top-1 数字是用 [wikitext KLD](quality.md#wikitext-kld) 测的。
@@ -71,6 +71,12 @@ Prefill 是与解码不同的计算：fp16 与 BF16 GEMM、int8 MMQ、以及 NVF
 16,384 token、专家从 RAM 流时至多 65,536；
 [指南](../models/qwen38-flash-next.md#长提示词)）。高于上限的提示词在它之下以最少的等长分块读取。CPU 计算流式提示词专家的固定 0.6。
 跨卡拆分的读取匹配主卡的读取：KLD 均值 0.0008（65,535 token）与 0.0005（122,879）、top-1 两处都是 64 中的 64。
+
+稠密 selector 对着一个 512 行的乘积核对更小的行数。该测试改变了 640 × 2,560 共享专家投影所选的算法。在
+NVFP4-DQ6_K 包上，100 块的 Flash-Next BF16 gate 以 INT8 KV、T = 3 与冻结专家层级打分 25,500 个位置。对着
+原 selector，KLD 均值从 0.061902 移到 0.062077、top-1 一致从 91.8157% 移到 91.6980%、对 BF16 的困惑度比率
+从 1.009952 移到 1.010540。配对差分别为 +0.000175 ± 0.000558、−0.1176 ± 0.1192 个百分点与
++0.000588 ± 0.001295（一个标准误，按块 jackknife）。点估计略差。这个 gate 不能分辨质量差异、也不能确立按位一致。
 
 测得的 prefill 数字（NVIDIA 检查点的 NVFP4 包、400 W + 180 W、T 3、int8 KV、除非注明的 100 块 gate）：
 
@@ -278,7 +284,10 @@ argmax 无变化。Q8_0 两阶段 head 每窗口 350 us、对 Q8_0 head 的 439 
 ## 多块卡
 
 两块卡上的 `gpu-mode peer` 对一块卡（经解码路径的 BF16 KLD、100 块、`--kv int8`、窗口 3）：0.06174 对
-0.06221（配对差 -0.0005 [-0.0013, +0.0004]）、top-1 91.84% 对 91.80%。peer 的提示词阶段运行各卡自己的
+0.06221（配对差 -0.0005 [-0.0013, +0.0004]）、top-1 91.84% 对 91.80%。在 `6,144` token 以下的只被路由提示词
+分块上，peer 提示词份额可以在固定的原始返回专家拆分下以 FP32 累加它的加权专家输出（`PeerShare::Reduce`），
+当这严格降低建模的层级时间时；那只改变 FP32 加总次序，并已在完整质量套件上于
+[Qwen4-35B-A3B peer 侧提示词归约](qwen4-35b-a3b-peer-reduce.md)中测量。peer 的提示词阶段运行各卡自己的
 cuBLAS 算法；`--diag-main-card-bits` 给它们主卡的、然后这些阶段逐位
 （[诊断](../configuration/diagnostics.md)）。`gpu-mode split` 对 `--diag-gpu-same` 在同一标志下逐位、token 与 logits。
 

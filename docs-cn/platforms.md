@@ -1,6 +1,6 @@
 # 平台
 
-> 译自 [docs/platforms.md](../docs/platforms.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [docs/platforms.md](../docs/platforms.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 Linux x64 与 Windows x64（NVIDIA Blackwell，sm_120），以及带集成 Blackwell GPU（sm_121）的 Arm64：DGX Spark 上的 Linux 与 RTX Spark 笔记本上的 Windows on Arm，见 [arm64](arm64.md)。引擎的测试与基准都在 Linux x64 上进行。CI 构建全部四种平台并在每种上跑 CPU 测试。GPU 测试与质量套件需要一张卡。
 
@@ -34,18 +34,28 @@ bin/basalt doctor                            # 驱动、GPU、cuBLAS、FFmpeg �
 
 ## 容器镜像
 
-`Dockerfile` 在 CUDA 13 基础镜像上把引擎、服务器及其 venv 构建为一个镜像：即发布压缩包的目录树，venv 与 FFmpeg 运行时库已装好。构建它不需要 GPU。
+用 Docker 从干净的检出构建。镜像包含引擎、服务器、Python 环境、cuBLAS 与 FFmpeg 运行时库。构建不需要 GPU。要运行它，安装 NVIDIA container runtime 与兼容的主机驱动。默认目标是 x86-64 上的 sm_120 与 Arm64 上的 sm_121。
 
 ```sh
 docker build -t basalt .
-docker run --rm --runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=all \
-    -v "$PWD/appdata/basalt:/data" -v "$PWD/models:/models" -p 8080:8080 basalt
+mkdir -p appdata/basalt models
 ```
 
-`/data` 放 `basalt_config.json`（v2；`tools/migrations/config_v1_to_v2.py` 可转换旧文件），服务器的每模型目录在 `~/.cache/basalt` 下，即 `HOME` 指向之处：其引擎日志，以及对话磁盘层级开启时的该层级。模型包就地读取，所以包放在 `/models`，配置里用挂载路径指名它们（`/models/<pack>.basalt`）；配置中的路径相对于配置文件。入口命令是 `basalt serve --config /data/basalt_config.json --host 0.0.0.0`，镜像名之后的参数跟随其后（`--api-key KEY`）。服务端口是 `server.port`（8080），映射的主机端口必须与之相同；`--gpu` 指定容器可见的卡。
+要只构建两个[架构](building.md#只构建部分模型)，例如，在最后的点之前加 `--build-arg 'BASALT_MODELS=qwen4exp;deepseek41'`。默认的 `all` 跳过已弃用的架构。
+
+把包放进 `models/`、把[配置](README.md#加载-qwen4)放进 `appdata/basalt/basalt_config.json`。文件里用 `/models/` 路径，并在启动前给 UID 1000 对 `appdata/basalt` 的写权限。
+
+```sh
+docker run --rm --runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=all \
+    -v "$PWD/appdata/basalt:/data" -v "$PWD/models:/models:ro" -p 127.0.0.1:8080:8080 basalt
+```
+
+`/data` 放 `basalt_config.json`（v2；`tools/migrations/config_v1_to_v2.py` 可转换旧文件），服务器的每模型目录在 `~/.cache/basalt` 下，即 `HOME` 指向之处：其引擎日志，以及对话磁盘层级开启时的该层级。模型包就地读取，所以包放在 `/models`，配置里用挂载路径指名它们（`/models/<pack>.basalt`）；配置中的路径相对于配置文件。入口命令是 `basalt serve --config /data/basalt_config.json --host 0.0.0.0`，镜像名之后的参数跟随其后（`--api-key KEY`）。在 `-p 127.0.0.1:8080:8080` 中，第一个端口是主机本地的，第二个必须与 `server.port`（默认 8080）相同。GPU 编号指容器内可见的卡。
 
 服务器以 `basalt`（uid 与 gid 1000）运行，它只拥有 `/data`，只写 `/data` 与 `/tmp`，所以镜像以只读根运行。`/data` 必须在容器内对 uid 1000 可写，包括 Docker 创建的或旧镜像写过的目录：`sudo chown -R 1000:1000 appdata/basalt` 一次即可。带 `userns-remap` 的守护进程把 uid 1000 跑为主机上 remap 范围的起点加 1000（`grep dockremap /etc/subuid`），那就 chown 给那个 uid。rootless Docker 或 Podman 时，在容器内跑 chown：`docker run --rm --user 0 --entrypoint chown -v "$PWD/appdata/basalt:/data" basalt -R 1000:1000 /data`。Podman 上改用 `--userns=keep-id:uid=1000,gid=1000`，让它用户拥有的目录保持可写。
-加固的运行加上只读根、无 capabilities、进程限制、一块卡、只读模型与从文件来的密钥：
+### 硬化部署
+
+这个例子用一块 GPU、只读根与一个 API 密钥文件。它丢掉所有 capabilities 并限制进程数。
 
 ```sh
 docker run -d --name basalt --runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=0 \
@@ -54,7 +64,7 @@ docker run -d --name basalt --runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=0 \
     -p 127.0.0.1:8080:8080 basalt --api-key-file /run/secrets/api_key
 ```
 
-密钥在 `secrets/api_key`，uid 1000 可读。挂载的是文件夹而不是文件，因为运行时可能无法在只读根里创建文件的挂载点。`--pids-limit` 计的是线程，CPU 专家池每物理核跑一个：核特别多的机器上调高它。
+密钥在 `secrets/api_key`，uid 1000 可读。挂载的是文件夹而不是文件，因为运行时可能无法在只读根里创建文件的挂载点。`--pids-limit` 计的是线程，CPU 专家池随核/线程数伸缩：核特别多的机器上调高它。
 
 基准与质量数字描述的是原生运行，不是容器。
 
@@ -82,7 +92,7 @@ export LD_LIBRARY_PATH="$(dirname "$(ls /usr/lib/wsl/drivers/nv_dispi.inf_amd64_
 
 ## Windows 的限制
 
-- 便携式主机注册保持在可见适配器的 DXGI 非本地限额之内，给驱动留有余量。整专家切片保留自己的设备别名；未注册的尾部锁定在工作集内。Qwen 与 DeepSeek 的常驻 RAM 层级在支持时使用 CUDA host VMM，回退为普通注册。host VMM 映射及其钉住预算限于模型的卡，而不是因卸载的编码器或起草器而可见的额外卡。映射到单个适配器的 host VMM，Basalt 留出 DXGI 非本地预算的 2%（至少 1 GiB）外加 512 MiB 给延迟的用量更新。本地显存限额仍可能让一些层保持可分页。基于分配的钉住（allocation-backed pins）在 SLEEP/WAKE 之间保留在 RAM 中；专家缓存仍可交还其显存。
+- 便携式主机注册保持在可见适配器的 DXGI 非本地限额之内，给驱动留有余量。整专家切片保留自己的设备别名；未注册的尾部锁定在工作集内。Qwen 与 DeepSeek 的常驻 RAM 层级在支持时使用 CUDA host VMM，回退为普通注册。host VMM 映射及其钉住预算限于模型的卡，而不是因卸载的编码器或起草器而可见的额外卡。映射到单个适配器的 host VMM，Basalt 留出 DXGI 非本地预算的 2%（至少 1 GiB）外加 512 MiB 给延迟的用量更新。层级进入之后，Mistral 5 被路由读取的缓冲可以用那 512 MiB、绝不动预留的其余部分。本地显存限额仍可能让一些层保持可分页。基于分配的钉住（allocation-backed pins）在 SLEEP/WAKE 之间保留在 RAM 中；专家缓存仍可交还其显存。
 - 驱动把每个 GPU 分配与全部页锁定 RAM 计入承诺内存（commit charge，RAM 加页面文件），因此专家在 RAM 中的模型需要的承诺量可能多于其 RAM 用量。无法钉住内存的加载会说明当时有多少承诺空闲；接近零时，更大的页面文件可以让它加载。RAM 与承诺分开判断：引擎放进 RAM 的东西按两者都容得下定尺寸（专家与主机缓冲在空闲承诺内存之内；那些、预留与操作系统文件缓存的份额在空闲 RAM 之内，因为缓存不占承诺内存）。承诺内存成为计划的界限的时候，启动日志说 `commit charge`。单纯低的承诺内存既不挡加载也不挡请求，因为可能是 GPU 的内存把它填满了。低于 RAM 预留时引擎不在 RAM 里驻留对话、并说 `commit charge low`。只有当剩下不足 64 MiB 且 Windows 拒绝再承诺（系统管理的页面文件先增长）时，它才以 `commit charge used up` 停止。
 - 层拆分的 stage、或 RAM 层级自动定尺寸的带 peer 卡层级，在文件缓存周围回填文件专家，于是缓存在请求之间不会长进 RAM 预留（NTFS 上这些读取一次一个跑，因为包也被映射）。失败的直接读取回退到文件缓存。带 `--resident-budget-gib` 时回填保持缓存且并发：选预算时给文件缓存留空间。
 - 大页需要“锁定内存页”权限（Administrators）。没有它，引擎使用 4 KiB 页并在启动时说明。

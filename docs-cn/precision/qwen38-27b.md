@@ -1,6 +1,6 @@
 # Qwen3.8-27B 精度
 
-> 译自 [docs/precision/qwen38-27b.md](../../docs/precision/qwen38-27b.md)｜基线 commit `be8125f3b`｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/qwen38-27b.md](../../docs/precision/qwen38-27b.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 稠密栈用什么计算、在哪里舍入，以及那对 BF16 模型花什么代价。
 方法：[质量套件](quality-suite.md)（首选）。本页上的 KLD、PPL 与 top-1 数字是用 [wikitext KLD](quality.md#wikitext-kld) 测的。
@@ -104,7 +104,12 @@ QUASAR 的权重在卡上少取 2.4 GiB 且解码更快（[指南](../models/qwe
 ## 两块卡
 
 `gpu-mode peer` 与 `gpu-mode split` 在对话、结构、散文与一个 16,672-token 提示词上、65,536 上下文给出单卡的 token、贪心
-（`tools/gpu_identity.py` 对 `--gpu 0`）：第二卡在主卡同样的行上跑主卡的 kernel。
+（`tools/gpu_identity.py` 对 `--gpu 0`）：第二卡在主卡同样的行上跑主卡的 kernel。带 `--kv nvfp4` 时一个单元在它
+自己的布局里是 1,152 B（K 的 E2M1 码 512 字节、V 的 512 字节、各一个 64 字节的 E4M3 规模块），提示词拆分按那个
+布局交回单元。在 5090 与 5060 Ti 上，`qwen35_prompt_split_test` 逐字节匹配单卡状态、并在一次 29,999-token 读取后
+匹配全部 24 个贪心 token（包括 8,192 token 后的一次重启），起草开与关都如此。在 32,768 上下文，
+`tools/gpu_identity.py` 在 NVFP4 KV 与 `--spec 16` 下以 `peer` 与 `split` 各自匹配对单卡的全部 943 个 token
+（对话、结构与散文各 300 个、长提示词后 43 个）。
 
 ## 超过 262,144 的上下文
 
