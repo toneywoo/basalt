@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B 包
 
-> 译自 [docs/model-file/qwen4-35b-a3b.md](../../docs/model-file/qwen4-35b-a3b.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/model-file/qwen4-35b-a3b.md](../../docs/model-file/qwen4-35b-a3b.md)｜基线 commit `7f3f2584a`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 `Qwen4-35B-A3B-NVFP4.basalt` 从 Qwen 的官方 BF16 检查点（[Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)）与
 RadixArk 的 DFlash 2 块草稿器（[RadixArk/Qwen4-35B-A3B-Dflash2](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2)）构建。五步，
@@ -134,5 +134,5 @@ GGUF 的 Q8_0 表（20.3 GiB）。用检查点的 KLD 0.0316、IQ4_NL 的 0.0360
   接受它（两边都不加 BOS）。
 - 草稿器是 BASE 的 `dflash2`，带 `mtp/draft_vocab`。`hc_fp8`、`dense_i8` 与 `head_i8` 是发布包对它权重的
   自有舍入、不被复制。发布包是 `--one-copy`，所以没有 `hc_fp8` 它的 MTP 层不能跑：
-  它被连同一条说明留下（经 `--exl3`，或经 GGUF 路径的 `--sections-from`），包只用 DFlash 2 草稿，
+  它被连同一条说明留下（经 `--exl3`，或经带 `--gguf` 或 `--checkpoint` 的 `--sections-from`），包只用 DFlash 2 草稿，
   所以层拆分在没有草稿器的情况下运行（[草稿](../models/qwen4-35b-a3b.md#草稿)）。

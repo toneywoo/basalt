@@ -1,6 +1,6 @@
 # 配置参考
 
-> 译自 [docs/configuration/index.md](../../docs/configuration/index.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/index.md](../../docs/configuration/index.md)｜基线 commit `7f3f2584a`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 所有设置：服务器选项、引擎参数与采样字段。对速度与精度的影响：[运行](../running.md)、[精度](../precision/index.md)。
 
@@ -202,7 +202,7 @@ pattern 匹配解码后的字符串值；文法规则匹配它的 JSON 编码。
 | `mtp-max-t` | entry or engine | 整数 | 0（= `spec`） | 仅 Flash-Next。限制 MTP 自己的窗口。 |
 | `mtp-window` | entry or engine | 单元 | 32768（`0` = 全部） | Qwen3.8-Flash-Next 与 Qwen4-35B-A3B。MTP 草稿器关注最近 N 个单元。 |
 | `relaxed-drafting` | entry or engine（`[P]`） | `true` 或 0 到 1 | 关 | 仅 Flash-Next。**改变输出。** 采样下保留模型给出概率不小于 P 的草稿。贪心、`logit_bias`、JSON 与工具调用保持精确。[精度](../precision/qwen38-flash-next.md#宽松草稿) |
-| `route-tail-skip` | entry or engine（`[R]`） | `true` 或 1 到 k-1（k：该模型每 token 的被路由专家数；Flash-Next 与 Qwen4-35B-A3B 为 1 到 9） | 关 | Flash-Next、Qwen4-35B-A3B、DeepSeek、Hy4-flash 与 ERNIE-5.5-Flash。**改变输出。** 当 GPU 都不持有的专家在每个窗口入口中排名不高于 R 时跳过它们；单独使用时 R 为 k-1。Flash-Next 与 Qwen4-35B-A3B：需要设备 MoE 尾部。[精度](../precision/qwen38-flash-next.md#有损路由标志) |
+| `route-tail-skip` | entry or engine（`[R]`） | `true` 或 1 到 k-1（k：该模型每 token 的被路由专家数；Flash-Next 为 1 到 9、Qwen4-35B-A3B 为 1 到 7） | 关 | Flash-Next、Qwen4-35B-A3B、DeepSeek、Hy4-flash 与 ERNIE-5.5-Flash。**改变输出。** 当 GPU 都不持有的专家在每个窗口入口中排名不高于 R 时跳过它们；单独使用时 R 为 k-1。Flash-Next 与 Qwen4-35B-A3B：需要设备 MoE 尾部。[精度](../precision/qwen38-flash-next.md#有损路由标志) |
 | `route-prior` | entry or engine（`[LAMBDA]`） | `true` 或 0 到 16 | 关 | Flash-Next、Qwen4-35B-A3B、DeepSeek、Hy4-flash 与 ERNIE-5.5-Flash。**改变输出。** 给持有专家的 router scores 加 LAMBDA；单独使用时 LAMBDA 为 0.5（DeepSeek 0.1、Hy4-flash 0.01、ERNIE-5.5-Flash 0.05）。Flash-Next 与 Qwen4-35B-A3B：需要设备 MoE 尾部。[精度](../precision/qwen38-flash-next.md#有损路由标志) |
 
 ## 槽

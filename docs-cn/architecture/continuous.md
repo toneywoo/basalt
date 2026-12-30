@@ -1,6 +1,6 @@
 # 连续批处理
 
-> 译自 [docs/architecture/continuous.md](../../docs/architecture/continuous.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/architecture/continuous.md](../../docs/architecture/continuous.md)｜基线 commit `7f3f2584a`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 模型的请求如何在没有固定槽的情况下共享一块卡，给引擎贡献者：请求在 KV 池有空间时被准入，提示词在运行中请求的窗口旁边读取，池短了就抢占最新的请求而不是结束一个。它建立在[批量解码](batching.md)之上：轮次、驱动器与带行标签的窗口都是那些。
 
@@ -13,6 +13,7 @@
 - **按槽定尺寸的批量窗口。** 每个模型定它的批量窗口、以及持有窗口行的缓冲（各层的暂存、专家暂存与其钉住的行、head 的 logits、第二卡的交接）的尺寸，都从一条规则：`model::batch_window_rows(slots, window, cap)`：每个槽的完整草稿窗口并排，至多模型最宽的窗口。更少槽的启动预留更少、把其余留给专家缓存或 KV 池；行从不低于槽需要的（比运行中槽的行窄的窗口把每轮拆成几个窗口、花费比释放的更多）。在窗口旁边读取的模型的多个槽在启动时装载每个内核（读取线程上的惰性装载可能等一个窗口内核）；在窗口之间或单独读取的模型说明它（`ModelAdapter::reads_beside`）并保留惰性装载。
 - **按页准入。** 池支撑得下请求的完整提示词与第一个窗口时准入它（`admit_room`，vLLM 的整提示词检查）；否则它等待（`BWAIT`），提示词读取在运行中的槽旁边找不到空间的请求也一样（一个被拒的分块：它的提示词工作区）。服务器的行是先来先服务（vLLM 的 FCFS）：一旦一个请求为空间等待，只有最老的再问，且没有请求为一个槽越过更老的。空闲对话先为它让出显存，去 RAM 或磁盘。
 - **交换抢占。** 池支撑不下一个运行中槽的下一个窗口时，最新运行的槽被抢占：它的单元（`save_cells`）与运行状态（`running_state`）去 RAM、它的页被支撑。池支撑不了的新请求，在池的空闲空间加上那个槽的支撑能覆盖它时（`kv_fits_after`）等待一个运行中槽的结束；只有任何一个运行中槽的结束都腾不出空间的请求才抢占最新运行的槽。被抢占的槽在池支撑得下它们后按最老优先恢复（`restore_cells`、状态写回与 `running_restored`），且一个在等待时准入不花费空闲空间（它仍可经 `preempt_for` 抢占运行中的槽）。恢复的槽只为所需的空间驻留空闲对话：池已支撑得下它时没有一个移动；否则合格的空闲对话一次一个离开显存，直到支撑放得下。更年轻的交换过的槽在更老的一个放不下时仍尝试恢复。当没有别的槽能运行而不能恢复的交换过的槽以 `room` 结束它的请求（它的对话去 RAM 层级，像运行中槽的缓存对话那样），此前是有界的 2 秒宽限，好让待定的 `PFREE`/部分或空闲持有者的释放先腾出空间；若有多个交换过的槽，宽限期间仍重试它们，之后才按最新优先结束。最后一个活动槽离开时宽限计时器重置，于是下一批从头开始。没有槽能与磁盘写并排运行时，有界的 `WAIT <slot> <positions>` 心跳让服务器的静默看门狗知情。交换过的槽的 token 是它不被抢占时给出的那些：单元与状态照原样回来，什么都不再读。
+- **从磁盘恢复。** 为新请求从磁盘层级读回的对话在 worker 线程上读取，运行中的槽保持它们的窗口。
 - **计数。** 每轮之后引擎说 `INFO running=N preempted=N preemptions=N preempted_slots=...`；服务器在 `/v1/status` 里显示运行中、排队与已抢占，并在 `/slots` 里标记一个被抢占的槽。
 
 ## 与 vLLM 不同之处
@@ -52,7 +53,7 @@ Qwen3.8-Flash-Next 把它的专家留在卡的层级与 RAM 里，窗口漏掉�
 | Hy4-flash | 每槽至 64 的 8 行窗口（`batch_rows`）；单独读取（`reads_beside` 假、`prefill_window_rows` 0） | 比会话自己的（8）多的行的窗口跑在卡的宽缓冲上、其乘积在 8 列的 tile 里（每行按位与它单独时相同）、它的专家为其所有行向层级要一次（`start_cpu_rows`、`fetch_rows`）；提示词路径借出窗口用的专家层级与 CPU 池 |
 | Hy4-flash | 按行桶（8 的倍数）为键的批量窗口图 | 它的各层图是卡的、被每个槽共享；窗口自己的之外的行跑图的按行内核、从不被读 |
 | Qwen3.8-Flash-Next | 每批量槽至多 16 行或单独窗口 32 行 | 设备规划器有 256 个条目（`kDmCap`），够每 token 十个专家的 25 行。8 列的内核（`hc_fused`、`dense_tc`、各 head）以 8 的 tile 跑更宽的窗口，每行按位与它单独时相同 |
-| Qwen3.8-Flash-Next、Qwen4-35B-A3B | 其他槽解码时，8192 行的提示词分块：在全部专家与 K/V 驻留、放得下该读取自己的缓冲、所有 kernel 在启动时装载（`CUDA_MODULE_LOADING=EAGER`，除非 `--drafter` 点名 MTP 起草器或环境另有说法）、没有 MTP 起草器、请求上没有适配器、它或它的槽保持的内容里没有图片的单卡上在窗口旁边（`Engine::read_beside_ok`，每个分块都问；更长的读取没有短于 2048 行的分块（`prefill_running_min_rows`），且只有短于 1024 行的读取保持一个部分）；否则在窗口之间（越过其网格的 `prefill_beside_rows`）；两个分块或更少的读取保持一个部分（`prefill_between_min_rows`）；单卡上全部专家驻留且放得下自己的提示词缓冲的单独读取按 65536 行的部分进行（`prefill_alone_rows`），没有部分短于 16384（`prefill_alone_min_rows`）；其他单独读取保持一个部分 | 提示词路径借出窗口用的专家缓存尾部与 CPU 池，所以分块在其末尾还回借的槽；16K 的读取使槽停顿与拆分读取的最长停顿差不多久；peer 的提示词拆分把整个部分作为跨两卡的流水线读，而为窗口在其分块之间切一个网格切割会让它一次一个分块地重启 |
+| Qwen3.8-Flash-Next、Qwen4-35B-A3B | 其他槽解码时，8192 行的提示词分块：在全部专家与 K/V 驻留、放得下该读取自己的缓冲、所有 kernel 在启动时装载（`CUDA_MODULE_LOADING=EAGER`，除非 `--drafter` 点名 MTP 起草器、包的专家大于卡、或环境另有说法）、没有 MTP 起草器、请求上没有适配器、它或它的槽保持的内容里没有图片的单卡上在窗口旁边（`Engine::read_beside_ok`，每个分块都问；更长的读取没有短于 2048 行的分块（`prefill_running_min_rows`），且只有短于 1024 行的读取保持一个部分）；否则在窗口之间（越过其网格的 `prefill_beside_rows`）；两个分块或更少的读取保持一个部分（`prefill_between_min_rows`）；单卡上全部专家驻留且放得下自己的提示词缓冲的单独读取按 65536 行的部分进行（`prefill_alone_rows`），没有部分短于 16384（`prefill_alone_min_rows`）；其他单独读取保持一个部分 | 提示词路径借出窗口用的专家缓存尾部与 CPU 池；单卡上且没有固定或可复现的放置时，窗口之间的读取把热的路由专家移到借用之下一次，并在每个借出的专家都有 RAM 副本时把那些借出的尾部槽跨分块保持到读取结束（弹性 K/V 移动时按需归还），而多卡、固定放置、磁盘后备或可复现的读取在每个分块末尾还回它们；16K 的读取使槽停顿与拆分读取的最长停顿差不多久；peer 的提示词拆分把整个部分作为跨两卡的流水线读，而为窗口在其分块之间切一个网格切割会让它一次一个分块地重启 |
 | Qwen4-35B-A3B | 与 Flash-Next 相同的槽限制。每 token 八个专家时，设备能规划 32 行 | 它的 hyper-connection 读取（`hc8`，在 2048 宽度）以 8 行的 tile 跑更宽的窗口，每行按位与它单独时相同 |
 | Qwen3.8-Flash-Next、Qwen4-35B-A3B，`--kv` k8v4 或流式 fp16 | 每个槽跑验证器的单独窗口，槽轮流（`batch_rows` 0、无 `init_slots`） | 批量窗口的段注意力读未旋转的 INT8、K8V5 或 NVFP4（常驻或流式）或常驻 FP16 K/V；k8v4 与流式 FP16 没有这样的内核，所以它们的轮是一槽一个窗口，不是一轮一个窗口 |
 | Qwen3.8-Flash-Next 与 Qwen4-35B-A3B，`--kv-resident` 与弹性池 | 活动槽有固定的 GPU K/V 窗口、按需增长池索引 | 第一个会话拥有共享的 RoPE 表。额外的槽在其对话离开显存时交还它的窗口 |
@@ -73,6 +74,8 @@ Qwen3.8-Flash-Next 把它的专家留在卡的层级与 RAM 里，窗口漏掉�
 
 批量准入在工作线程上一次一个网格分块读它的提示词，同时服务线程跑其他槽的轮。模型的 `prefill_chunk` 把它的卡设为当前（`PrefillRequest::beside` 说窗口在它旁边跑）且不与解码窗口共享暂存、流或会话。步策略是 vLLM 的分块 prefill：每 `rows` 行的一轮之后分块可读模型的 `beside_step_tokens`（默认 2048；Muse Glimmer 的 STQ 包要 256）减去那些行（带一个正的下限、所以宽批量从不让 prefill 停摆）的提示词 token 的它的层（`model/beside.hpp`），然后下一轮跑；片的代价随前缀深度缩放（`model::beside_slice_cost`）、信用补充每步设上限、服务线程相对其实测轮时间给解码轮之间的等待设上限。服务器问时（`BYIELD`），读取在分块边界给一个短得多的等待请求让路：它的槽保持已读的部分，同一请求从那里继续。窗口以最高的流优先级跑、分块以最低的；分块在一轮的草稿跑时持有它的下一层（`beside_yield`），所以短的启动从不排在它的长块后面。轮次继续不管引擎队列里读取后面等着什么（无论哪种方式，读取完成后下一个请求的命令被取）。模型用 `model::beside_take` 在其层的片之间花预算；从 `prefill_beside_paced` 返回 false 的不被持有，只靠流优先级分享卡。分块触碰窗口用的状态的工作被投递到服务线程（`beside_service`），分块的线程上没有什么可以等整个设备：单独窗口的 kernel 在主机上等待，所以这样的等待永不返回。Gemma 4 在窗口旁边的短片在它自己的旁路暂存上跑。不能在窗口旁边读取的模型从 `prefill_window_rows` 返回 0，它的读取保持独占。比模型的 `prefill_beside_rows`（一个它作为解码窗口读的、在窗口自己的暂存上的）短的分块在服务线程上于轮之间读，如返回比它的网格多的行的模型的每个分块（`PrefillRequest::between` 说窗口在其分块之间跑）。那些窗口也继续不管读取后面等着什么。当读取比 `prefill_between_min_rows`（默认 0）短时，模型保持它在运行中槽旁边的读取完整，一次读取决定一次。声明 `prefill_running_min_rows`（默认 0）的模型没有短于它的分块在运行中槽旁边，除非读取本身就是那么短，且它的切割落在距读取起点 256 行倍数的位置：Qwen4-35B-A3B 的提示词注意力把一个分块的 8 个相邻行一起算，落在这样的组内的切割会改变它后面那些行的位。
 
+一起到达的提示词是声明 `prefill_burst_rows` 的模型的例外（默认 0；Qwen3.8-Flash-Next 与 Qwen4-35B-A3B：16384）。在没有运行中槽自其准入以来跑过窗口的期间，较短的读取在服务线程上整个进行，于是提示词一个接一个地读、它们的回复一起开始：在首批回复旁边，较后的提示词读得更慢，最后一条回复更晚结束。在一个窗口跑起来之前，至多 65536 行（`kPromptBurstMax`）以此方式读取，而已越过其第一个窗口的回复绝不为其扣留（`prompt_burst_whole`）。槽 0 里的请求可以从它自己的提示词读取发出它的首 token；之后它与其余请求一起等待它的第二个。
+
 没有槽在运行时，一次准入按 `prefill_alone_rows` 的部分读取，并可在两个部分之间给一个更短的请求让路。短于 `prefill_alone_min_rows`（默认 0）的首个或末个部分与其邻居一起读：Qwen3.8-Flash-Next 与 Qwen4-35B-A3B 用另一条专家路径计算少于 2048 行的分块、舍入也不同，所以一个短部分会改变读取的位。它们只在当前驻留表与校验器持有全部专家、且提示词能把自己的缓冲留在自己的内存里时，才在单卡上宣传单独网格。部分驻留或借出的读取保持其一个部分的行为。
 
 每行代价在窗口行上不平滑的模型，它的轮由它们测到的东西塑造（`measured_rounds`、`batch_plan.hpp`）；其余每个模型保持一个组到它的行上限并每轮草稿。模型还报告它的被路由专家时（`routed_experts`），`DraftCost` 拟合 `t(R) = a + b R + c U(R)`（`U(R)` 是 `R` 行上期望的唯一专家数）加草稿器遍时间，并按接受概率降序跨槽挑草稿行，只要每毫秒期望 token 上升，跑一个不分块的批量窗口（顶替 `GroupPolicy` 与 `SpecPolicy`）。宽窗口的代价是其漏掉专家字节的 DeepSeek-V4.1-Flash 用这条路径；Flash-Next 每轮草稿（`full_draft_windows`），稠密或驻留模型保持默认。对没有 `routed_experts` 的 `measured_rounds` 模型，`GroupPolicy` 按测到的每行数的行/ms 把一轮的窗口切成一到四个近乎相等的组，`SpecPolicy` 按测到的 token/ms 为每槽数类切换草稿。池只在有高于预留的状态显存与几个窗口图的空间时准入一个槽，所以内存准入之外的请求等待（BWAIT）而不是失败。
@@ -88,7 +91,7 @@ Qwen3.8-Flash-Next 把它的专家留在卡的层级与 RAM 里，窗口漏掉�
 | `copies_cells()`、`can_copy_cells_from(from, positions)`、`copy_cells_from(from, positions)` | 两个或更多槽时，一个请求可以从另一个槽的检查点开始，即便那个槽在解码。缺检查点草稿窗口的来源在与请求自己的前缀及 RAM/磁盘层级比较之前被跳过。选定的来源的单元设备到设备复制，然后是它的运行状态。 |
 | `idle_copy_limit()`、`copy_idle_end(from, positions)` | 经已完成的文本回复对选定检查点的可选扩展。来源必须空闲、其已提交 ID 与下一 pick 必须匹配、其草稿窗口必须仍可用。整个原始后缀必须装进模型的短读取，好让扩展不从批量提示词算术切到解码算术。目的地得到独立状态，不是共享的可写页。 |
 | `running_state(pos, save, rs)`、`running_restored(pos, head)` | 循环状态的检查点 |
-| `prefill_window_rows()`、`prefill_beside_rows()`、`prefill_between_min_rows()`、`prefill_alone_rows()`、`prefill_alone_min_rows()`、带 `r.beside` 的 `prefill_chunk(r)` | 规范网格、在窗口旁边读的最短分块、在窗口之间拆的最短读取、没有槽运行时的网格及其最短部分，与窗口旁边的读取 |
+| `prefill_window_rows()`、`prefill_beside_rows()`、`prefill_between_min_rows()`、`prefill_burst_rows()`、`prefill_alone_rows()`、`prefill_alone_min_rows()`、带 `r.beside` 的 `prefill_chunk(r)` | 规范网格、在窗口旁边读的最短分块、在窗口之间拆的最短读取、突发中不整个读取的最短读取、没有槽运行时的网格及其最短部分，与窗口旁边的读取 |
 | `batch_rows()`、`round_rows(slots)`、`ModelAdapter::max_slots()` | 批量窗口持有的行、那么多槽的一轮填满的草稿行、槽数上限 |
 | `measured_rounds()`、`routed_experts()` | `measured_rounds()` 为真且 `routed_experts()` 非零时，`DraftCost` 按测到的窗口时间在一个不分块的批量窗口里给草稿行定价；没有 `routed_experts()` 时，`GroupPolicy` 与 `SpecPolicy` 塑造组与整轮草稿 |
 | `BatchSession` 钩子（`batch_stage`、`batch_forward`、…） | 解码行，如[批量解码](batching.md) |

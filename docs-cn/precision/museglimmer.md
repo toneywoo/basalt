@@ -1,6 +1,6 @@
 # Muse Glimmer 1.5 精度
 
-> 译自 [docs/precision/museglimmer.md](../../docs/precision/museglimmer.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-21 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/museglimmer.md](../../docs/precision/museglimmer.md)｜基线 commit `7f3f2584a`（2026-12-30 随上游 main 重译）｜2026-12-21 译｜[索引与约定](../INDEX.md)
 
 Muse Glimmer 1.5 在哪里舍入、以及它的输出如何对比。指南：[Muse Glimmer 1.5](../models/museglimmer.md)。包：[模型文件](../model-file/museglimmer.md)。
 
@@ -74,7 +74,7 @@ PPL 比率 1.071 +- 0.002。带 `--kv nvfp4` 时同样的行得平均 KLD 0.0538
 社区[稠密 STQ-Trellis（`PAIR1`）包](https://huggingface.co/florian862-art/Muse-Glimmer-1.5-30B-STQ-Basalt)把 52 层的全部 260 个注意力与 MLP 投影直接从 `meta-models/Muse-Glimmer-1.5-30B` BF16 量化在 1.50 至 4.00 bpw 之间（`rate_n = 24..64`、`stq` 节中类型 id `192..212`、平均比 MLP 多分配 `0.50 bpw` 给注意力），同时保持 token 嵌入、输出 head、范数、视觉塔与 DFlash 2 起草器不变：
 
 - **解码（`T = 1..64`）：** trellis 权重对着 Hadamard-128 旋转的 FP16 激活即时解码、使用带溢出安全 FP16 块 MMA 累加与 FP32 外部折叠的累加。输出在批量与窗口宽度（`T = 1..64`）、CUDA graph 捕获/重放、`--spec 16` 验证与 `--gpu-mode split` 之间保持精确的 32 位行同一性。
-- **提示词（`M = 1..kChunk`）：** 注意力与 MLP 投影默认为块规模 MXFP8（`mxf8f6f4`、FP32 累加）、带行不变的分块拆分（与分块边界或拆分卡切割无关）。
+- **提示词（`M = 1..kChunk`）：** 注意力与 MLP 投影默认为块规模 MXFP8（`mxf8f6f4`、FP32 累加）、带行不变的分块拆分（与分块边界或拆分卡切割无关）。至多 768 个 token 的读取直接从打包的权重相乘。更长的读取先把它的权重解包到 scratch 内存。两者给出相同的位。
 
 在完整的[质量套件 v2](quality-suite.md)上实测（`417` 条对话、`322,164` 个助手行、[jesdga/basalt-quality-v2](https://huggingface.co/datasets/jesdga/basalt-quality-v2/tree/main) 里同样的 BF16 参考、`--quality-max-context 36864 --kv fp16 --spec 0`、`2000` 次配对自助法重采样）：
 

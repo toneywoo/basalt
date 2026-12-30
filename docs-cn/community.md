@@ -1,6 +1,6 @@
 # 社区跑分
 
-> 译自 [docs/community.md](../docs/community.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [docs/community.md](../docs/community.md)｜基线 commit `7f3f2584a`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 [basaltllm.com/community](https://basaltllm.com/community/) 列出用户提交的基准运行、全部用同一预设取得所以行可比。每次运行是一个文件、`docs/community/runs/<model>/<id>.json`、它们共享的预设是 `docs/community/preset.json`。一次运行落在 `main` 上时、一个 action 把文件拷进页面读的表、所以合并的运行在几分钟内出现。
 
@@ -35,6 +35,7 @@
 
 - `decode_conv_tps`、`decode_struct_tps`、`decode_prose_tps`：那个夹具的生成 token 除以它的解码时间。`decode_tps` 仍是三个夹具的 token 之和除以它们的解码时间之和（token 加权、不是这三个的均值）。
 - `accept_conv_pct`、`accept_struct_pct`、`accept_prose_pct`：模型接受的草稿 token 除以它提出的草稿 token、百分比；以及 `draft_len_conv`、`draft_len_struct`、`draft_len_prose`：每解码窗口提出的草稿 token 的平均数。模型没有在其中起草的夹具两者都留空。
+- `ple_io`：对带 PLE/Engram n-gram 表的模型，引擎报告的生效 `--ple-io` 模式（`direct` 或 `ram`）。没有表的模型与更旧的行上省略。
 - `engine_args`：预设传给引擎的参数、不带模型路径（至多 300 字符）。
 
 bench 用房内格式写文件。手工编辑之后、运行 `python3 tools/check_benchmarks.py --fix docs/community`；它用房内格式重写文件并验证文件夹。CI 运行同一个检查器不带 `--fix` 并对任何其他格式失败。只含基准的 pull request 跳过完整构建。

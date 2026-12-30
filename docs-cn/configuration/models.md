@@ -1,6 +1,6 @@
 # 模型与路由
 
-> 译自 [docs/configuration/models.md](../../docs/configuration/models.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/models.md](../../docs/configuration/models.md)｜基线 commit `7f3f2584a`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 多个模型共享一台服务器。请求的 `model` 字段挑一个，同一时刻只加载一个，除非 [`max-loaded-models`](#同时加载多个模型) 允许更多。切换（swap）结束一个引擎进程并启动下一个，或者把它[驻留](#在-ram-中驻留模型)起来。
 
@@ -72,7 +72,8 @@
   新请求排在需要它离开的那个请求后面。
 - 两个加载的模型从不共享一张卡，因为没有任何引擎设置封顶一个引擎拿一张卡显存的多少：第二个引擎会拿走第一个
   为其请求需要的空间。一个模型的卡是它的 `gpu` 卡（`pool` 的每张卡）与一块带编号的 `vision` 卡。设置高于
-  `1` 而没有两个模型各在一批卡上会停止启动。`min-free-vram-mib` 对每次加载仍然适用。
+  `1` 而没有两个模型各在一批卡上会停止启动；合法配置下仍有模型共享一张卡时，启动记注不能同载的对。
+  `min-free-vram-mib` 对每次加载仍然适用。
 - 一次只加载一个模型；其余的在此之间服务。控制台为结束 `A` 的加载打印 `[server] swap A -> C (1 waiting)`，
   为不结束任何东西的加载打印 `[server] loading C`。
 - `/v1/models` 显示每个模型自己的 `status`、`running`（其被准予的请求，运行中或等槽）与 `queued`

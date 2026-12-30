@@ -1,6 +1,6 @@
 # Inkling 2 Mini
 
-> 译自 [docs/models/inkling2.md](../../docs/models/inkling2.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/inkling2.md](../../docs/models/inkling2.md)｜基线 commit `7f3f2584a`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Thinking Machines Lab 的 Inkling 2 Mini（Apache-2.0）。运行命令与任何模型相同：`basalt serve PACK`。它与其他模型支持的对比：[模型](index.md)。舍入与质量：[精度](../precision/inkling2.md)。
 
@@ -66,6 +66,7 @@ Thinking Machines Lab 的 Inkling 2 Mini（Apache-2.0）。运行命令与任何
   - **跨卡：** 一块卡读的另一块卡写过的行经页锁定 RAM（不需要 peer access）：循环边缘处每窗口 2 次跨卡，切割在循环内时 6 次。一个窗口、两卡的启动及其跨卡是一张图；提示词分块以同样方式跨。
   - **速度：** 单卡能持有或复制回其专家处比单卡慢约 25%（76.8 万 token：提示词 6,985 对 9,083 tok/s，对话 276 对 356）；1M 放不下。拆分的价值在于卡太小放不下模型。
   - **精确：** 跨卡不改变任何比特：与单卡相同的 token 与 logit 行（两半都在一张卡上的诊断，草稿开或关）。另一模型的第二卡可能舍入不同，贪心 token 可能分岔：RTX 5060 Ti 上的第 12 至 23 层在 100 块上 0.00304 KLD 与 top-1 97.70 %，与单卡持平（[精度](../precision/inkling2.md)）。
+  磁盘上的一条对话属于保存它的切割点（单卡也是一种切割）：在另一种切割下它的环会按另一种顺序摆放，所以在那里不使用它、提示词被再读一遍。
 - `--diag-gpu-cut L`（诊断）把切割点强制在层 L。
 - **图片与休眠：** 图片从第一卡的专家借空间；休眠移动两卡的状态。
 

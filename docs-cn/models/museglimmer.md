@@ -1,6 +1,6 @@
 # Muse Glimmer 1.5
 
-> 译自 [docs/models/museglimmer.md](../../docs/models/museglimmer.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-21 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/museglimmer.md](../../docs/models/museglimmer.md)｜基线 commit `7f3f2584a`（2026-12-30 随上游 main 重译）｜2026-12-21 译｜[索引与约定](../INDEX.md)
 
 Meta 的 Muse Glimmer 1.5 30B（Apache-2.0）：文本、图像与视频，带 Meta 的 DFlash 2 起草器。用与任何模型相同的命令运行：`basalt serve PACK`。它与其他模型并列的支持情况：[模型](index.md)。舍入与质量：[精度](../precision/museglimmer.md)。
 
@@ -58,7 +58,7 @@ bin/basalt serve Muse-Glimmer-1.5-30B-STQ-2.00bpw-Attn2.50.basalt --gpu 0 --kv i
 
 - **权重：** 每个乘积按存储读发布的 NVFP4 码、E4M3 规模与 FP32 张量规模。
 - **解码：** 投影与 head 对着 bf16 激活、每至多 16 行的窗口读它们的权重一次；注意力在 fp16 张量核上按它自己的位置把每行的键分块（查询作为两个 fp16 项）并合并，所以一行的结果不依赖它旁边的行。
-- **提示词：** 至多 4,096 个位置的分块、结束于 4,096 token 网格上（结束于一个分块前 16 行内的一段按解码窗口运行），所以一个提示词的行在一次调用里或分部分都得到相同的算术，除非一部分结束于一个分块的前 16 行内。每个乘积在 FP4 张量核上跑 W4A4：MLP 的激活按发布的静态输入规模舍入到 NVFP4（SwiGLU 与它的舍入在一个内核里）、注意力投影的（范化的残差、门控的注意力）带每 token 规模。注意力在 fp16 张量核上以 flash 方式运行。分块不跑 head。
+- **提示词：** 至多 4,096 个位置的分块、结束于 4,096 token 网格上（结束于一个分块前 16 行内的一段按解码窗口运行），所以一个提示词的行在一次调用里或分部分都得到相同的算术，除非一部分结束于一个分块的前 16 行内。两张卡重叠 NVFP4 包的分块时（`--gpu-mode split`）用 2,048 的分块与网格。每个乘积在 FP4 张量核上跑 W4A4：MLP 的激活按发布的静态输入规模舍入到 NVFP4（SwiGLU 与它的舍入在一个内核里）、注意力投影的（范化的残差、门控的注意力）带每 token 规模。注意力在 fp16 张量核上以 flash 方式运行。分块不跑 head。
 - **提示词精度，实测：** 上下文作为提示词读取的行（质量套件对话的每第 32 个助手行、10,151 行、`--kv int8`），对着 Meta 的 BF16 模型、以及对着 vLLM 服务的 NVFP4 发布（top 256 上的平均 KLD / 它的 p99 / 相同的 top-1）：
 
   | 提示词注意力投影 | 对 BF16 | 对 vLLM 中的 NVFP4 发布 |
@@ -116,7 +116,7 @@ bin/basalt serve Muse-Glimmer-1.5-30B-STQ-2.00bpw-Attn2.50.basalt --gpu 0 --kv i
 
 ## 聊天
 
-方言（`serve/models/museglimmer.py`）渲染检查点的模板、连同它的 `Current date` 行，只是文本内的 `<|`、`<image>` 与 `<video>` 保持按所写（模板会在它们里面放一个空格）。回复是指名的：`<|start|>assistant to=self<|message|>` 持有推理、`to=user` 是回答、`to=commentary` 是一个更新、`to=NAME` 是工具 NAME 的一个调用、写成 `<atem:function_calls>`、`<atem:invoke name="...">` 与 `<atem:parameter name="...">` 块；解析器把它们变成 JSON 参数、工具的 schema 类型为非字符串的参数按 JSON 读。工具文法从消息的开头就守住调用：从指名请求的某个工具的头部（按解析器读它的方式读），或以 `<atem` 开头的消息。因此标签不能断裂成 `<|message|>` 或丢掉它的冒号（值的闭合标签也一样），框架 token 不能站在参数的值里，给工具的消息不能没有它的调用就结束。提供工具时每条消息都指名其收件者，如训练时那样：模型可能漏掉它，于是往往会编造一个工具的结果来代替调用。`json_schema` 响应格式的 schema 按模板所写的那样陈述在系统消息里。推理档位 `low`、`medium`、`high` 与 `xhigh`（模板中 8、32、256 与 512）；`max` 即 `xhigh`、`none` 与 `minimal` 即 `low`、数字取最近的。
+方言（`serve/models/museglimmer.py`）渲染检查点的模板、连同它的 `Current date` 行，只是文本内的 `<|`、`<image>` 与 `<video>` 保持按所写（模板会在它们里面放一个空格）。回复是指名的：`<|start|>assistant to=self<|message|>` 持有推理、`to=user` 是回答、`to=commentary` 是一个更新、`to=NAME` 是工具 NAME 的一个调用、写成 `<atem:function_calls>`、`<atem:invoke name="...">` 与 `<atem:parameter name="...">` 块；解析器把它们变成 JSON 参数、工具的 schema 类型为非字符串的参数按 JSON 读。工具文法从消息的开头就守住调用：从指名请求的某个工具的头部（按解析器读它的方式读），或以 `<atem` 开头的消息。因此标签不能断裂成 `<|message|>` 或丢掉它的冒号（值的闭合标签也一样），框架 token 不能站在参数的值里，给工具的消息不能没有它的调用就结束。提供工具时每条消息都以其收件者开始，如训练时那样：模型可能漏掉它，于是往往会编造一个工具的结果来代替调用、或把调用的参数写成它的答案。回复只在它已开始一条给用户或工具的消息之后才结束，不在开放的头部里结束——模型有时在宣布一个调用后就停在那里。微调版本最需要这个：256 个带 tool 的任务里，一个 abliterated 版本在 135 条回复里破坏了形式、44 条以既无回答也无调用结束，带文法时一条也没有；发布包自己保住形式。`json_schema` 响应格式的 schema 按模板所写的那样陈述在系统消息里。推理档位 `low`、`medium`、`high` 与 `xhigh`（模板中 8、32、256 与 512）；`max` 即 `xhigh`、`none` 与 `minimal` 即 `low`、数字取最近的。
 
 第一个 `</atem:parameter>` 结束一个字符串值。下一个参数或 invoke 闭合之前的杂散文本使调用不完整。流式客户端可能已经看到了部分参数。运行工具之前等待一个完整的调用。
 

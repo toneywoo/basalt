@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B 精度
 
-> 译自 [docs/precision/qwen4-35b-a3b.md](../../docs/precision/qwen4-35b-a3b.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/qwen4-35b-a3b.md](../../docs/precision/qwen4-35b-a3b.md)｜基线 commit `7f3f2584a`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Qwen4-35B-A3B 的 `qwen4exp` 包对 BF16 模型花什么代价。每个阶段在哪里舍入是 Flash-Next 的
 （[计算细节](qwen38-flash-next.md#每个阶段在哪里舍入)）、按本模型的宽度；方法是
@@ -21,6 +21,7 @@ Qwen4-35B-A3B 的 `qwen4exp` 包对 BF16 模型花什么代价。每个阶段在
   每个草稿，所以输出不变。
 - **空闲槽复用：** 单卡 INT8 KV 与 MTP 批量草稿时，匹配的检查点也可以从它的空闲槽供给其后的已提交文本。这要求同样的下一 pick 与有效的草稿窗口。当原始后缀超出 `--short-read` 时，恢复仍从检查点开始：在批量提示词里重放那些行可能与产出该回复的解码窗口舍入不同。
 - **提示词注意力：** 八个相邻 query 在其所选块的并集至多 2,048 块时，一次走过它们的并集（FP16 MMA、FP32 累加）；其余 tile 按 query 走 split-D，其求和顺序不同。一个 query 的位只取决于它所在的 tile；`qsa_prompt_union_parity` 对着 FP64 约束两个 kernel。
+- **验证注意力：** 对 INT8 与 NVFP4 KV，融合 kernel 与单独的合并都按顺序拼接跨距。每一步把运行中的 FP32 和与下一个跨距重缩放到它们的公共最大值。三个或更多跨距时，这可能与把每个跨距缩放到一个全局最大值舍入不同。奇偶测试把批量行与单独的行逐位比较，包括 256 行的稀疏窗口。在 Unbound NVFP4 包、NVFP4 KV 且关草稿时，完整配对套件（417 条对话、205,459 个助手位置）对着先前的合并顺序测得平均 KLD 变化 −0.000344 ± 0.000342、top-1 一致变化 +0.0248 ± 0.0289 个百分点。
 - **批量：** 每个槽的 token 逐位是它单独的 token（`tools/batch_identity.py` 在 2、8、16 与 64 槽）。
 
 ## 每个阶段在哪里舍入
@@ -32,6 +33,7 @@ Qwen4-35B-A3B 的 `qwen4exp` 包对 BF16 模型花什么代价。每个阶段在
 | 被路由专家（STQ PAIR1、布局 v8） | 16x16 Hadamard-128 旋转的 PAIR1 trellis tile（类型 192..212 与 213..216、1.00 到 4.00 bpw）：GPU 上 fp32 激活带 fp16x2 码本解码与 fp32 累加（`exl3_expert_grouped_v8_dev`）、CPU 上 Hadamard-128 旋转的整数激活、提示词上 fp16 反量化与 fp16 GEMM |
 | 被路由专家（GGUF 包） | GGUF 块按存储保留（如 `IQ4_XS` / `Q4_K` / `Q5_K` / `Q6_K` / `Q8_0`）：GPU 上 `q8_1` 激活带分组与设备计划的解码尾部 kernel（尾部在 `2048 x 512` 处覆盖 `Q4_K` down）、提示词上融合 int8 v2 kernel（`IQ2`..`IQ4_XS`、`Q4_K`、`Q8_0` 的 gate/up 与 `Q2_0`、`IQ4_NL`、`Q4_K`、`Q8_0` 的 down）或 MMQ、CPU 层级上 `ggml` 点积 |
 | 稠密投影（注意力、GDN、QSA、共享专家）、索引器 q 与 k | int8 行、每行一个 FP32 规模（amax / 127）、各层注意力、GDN 与共享专家投影的唯一副本（`--dense-i8 only`）；不带它构建的包持有 Q6_K 或 Q8_0。提示词路径在 int8 张量核上运行 Q8_0、它的 16 位激活每 32 值舍入（amax / 127）、Q6_K 作 FP16 乘积 |
+| 稠密投影（STQ PAIR1、选装 `meta.dense_stq`） | 选装的包门控 STQ-PAIR1 稠密主干（`attn_qkv`、`attn_gate`、`ssm_out`、`attn_q`、`attn_output`、`ffn_gate_shexp`、`ffn_up_shexp`、`ffn_down_shexp`、W16/W18）共享 `libstq_dense_kernels`：解码与验证 FP32/BF16、提示词上 FP16 反量化 + FP16 GEMM；把稠密主干权重减少 `658.0 MiB`（`2,606.0 -> 1,948.0 MiB`），在 417 条对话套件上对 `dense_i8` 测得配对代价 `+0.00565 ± 0.00059` KLD 与 `-0.263 ± 0.048` pp top-1（`--kv fp16`、同样的 `3.000 bpw` STQ 专家）。在 `--gpu-mode tensor` 下被拒绝；单 GPU 与 `--gpu-mode peer` 受支持 |
 | 路由器、GDN alpha/beta、索引器、PLE key/value | BF16 按存储 |
 | hyper-connection down 与 up 矩阵 | E4M3 行、每行一个 BF16 规模（`hc_fp8`）、从 BF16 舍入一次、它们的唯一副本；提示词路径把它的激活每 token 舍入为 E4M3（amax / 448） |
 | n-gram 表（PLE） | IQ4_NL（`--ple-q iq4_nl`）：每 32 值一个带符号 fp16 规模、按 x² 加权最小平方的 16 个候选中最佳、所以一个正峰可以拿码本的 -127 端；否则 Q8_0 |

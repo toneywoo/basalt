@@ -1,6 +1,6 @@
 # 诊断与测量参数
 
-> 译自 [docs/configuration/diagnostics.md](../../docs/configuration/diagnostics.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/diagnostics.md](../../docs/configuration/diagnostics.md)｜基线 commit `7f3f2584a`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 用于测量、调试与测试引擎的参数。全部默认关闭，且不是配置项。
 二进制：**CLI** = `bin/basalt` 单次运行（`--tokens IDS`）、**serve** = `--serve` 引擎、**bench** = `basalt-bench`。
@@ -123,6 +123,7 @@ PYTHONMALLOC=debug PYTHONTRACEMALLOC=5 python -m serve.server --engine-bin bin/b
 <!-- flag rows: bench engine -->
 | 参数或键 | 二进制 | 默认 | 作用 |
 |---|---|---|---|
+| `--concurrency N` | bench | 1 | 并发运行每个所选性能案例的 N 份副本。例如 `basalt-bench --model FILE -t conv -p 16k -r 3 --concurrency 4`。除非显式给出，否则设置 `--max-running N`；引擎必须提供至少 N 个槽。不适用于社区运行或仅质量运行。 |
 | `--quality FILE` | bench | | 对着存储的 BF16 `.safetensors` 参考跑质量套件。[质量套件](../precision/quality-suite.md) |
 | `--smoke` | bench | | 质量套件：确定性冒烟切片（每第 20 条不足 5,000 token 的对话）。 |
 | `--quality-top K` | bench | 256 | 质量套件：每行写入的 top-K id（`score_top=K`，1..256）。 |

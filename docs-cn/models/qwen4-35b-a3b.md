@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B
 
-> 译自 [docs/models/qwen4-35b-a3b.md](../../docs/models/qwen4-35b-a3b.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/qwen4-35b-a3b.md](../../docs/models/qwen4-35b-a3b.md)｜基线 commit `7f3f2584a`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Qwen 的首个 Qwen4 发布，Qwen4-Exp 架构（`qwen4exp`，[Flash-Next](qwen38-flash-next.md) 所用的那个）按其自身宽度。在一块 Blackwell GPU 上运行，命令与任何模型相同：`basalt serve PACK`。它与其他模型支持的对比：[模型](index.md)。舍入与质量：[精度](../precision/qwen4-35b-a3b.md)。
 
@@ -126,6 +126,8 @@ python3 tools/convert/convert.py --drafter Qwen4-35B-A3B-Dflash2 --into Qwen4-35
 ```
 
 它读五个目标层，各作为下一层的块输入（hyper-connection 读取的混合行），一遍草稿一个 7 token 的因果块，其选择器在目标 head 的 top 16 候选中挑路径。带包的草稿词表时，其 head 对词表的基础 token 与 1,024 个上下文行（词表所缺、对话用到的：每个草稿的 anchor、提示词最近的 768 个）打分，而非每一行；其选择器把所列 token 的行留在卡上。其余 token 使用钉住主机内存里的完整码本。验证器在启动期间钉住内存不足时，Basalt 试图把完整表移到主卡（NVFP4 包上约 243 MiB）并重试失败的分配一次。表值保持不变。它在结构化输出上比 MTP 快得多（几乎每个草稿都被保留、每窗口 7 token 以上），散文上稍慢。
+
+单卡上全部专家驻留且带 INT8 缓存时，一个短的 DFlash 2 窗口可以用一个富余行验证第二个选择。选择器沿提议的前缀按联合概率给备选排名，每多一步带一个折减。目标在同一逻辑位置评估两个延续、用惯常的计数器采样。若备选获胜，它的状态在提交前替换对应的主动行。这只在注意力读取完整前缀时适用。稀疏注意力、惩罚历史与拒绝采样保持线性窗口。
 
 DMTP 草稿器以同样的方式加入，作为 `dmtp` 节（`convert.py --dmtp DIR --into PACK --undo-dir UNDO`），随后在单卡
 与 peer 旁边成为默认：MTP 起草第一个 token，DMTP 块起草其后的其余。`--drafter dflash2` 或 `--drafter mtp` 选
