@@ -1,6 +1,6 @@
 # 诊断与测量参数
 
-> 译自 [docs/configuration/diagnostics.md](../../docs/configuration/diagnostics.md)｜基线 commit `7f3f2584a`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/diagnostics.md](../../docs/configuration/diagnostics.md)｜基线 commit `9aa42c609`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 用于测量、调试与测试引擎的参数。全部默认关闭，且不是配置项。
 二进制：**CLI** = `bin/basalt` 单次运行（`--tokens IDS`）、**serve** = `--serve` 引擎、**bench** = `basalt-bench`。
@@ -55,6 +55,8 @@ PYTHONMALLOC=debug PYTHONTRACEMALLOC=5 python -m serve.server --engine-bin bin/b
 | `--decode-timing` | serve | Qwen4：解码窗口、主机阶段、自适应交换字节数与按阶段计的首 token 时间。 |
 | `--draft-log FILE` | serve | 每个验证窗口一行（宽度、接受数、时间），另加提示词查找每次跳过起草器启动时的一行 `K`（匹配数、提案数、窗口）。 |
 | `--reproducible` | serve | 其余跟随实测时间的决策改用固定成本：草稿策略按尺寸的先验形状给窗口定价，批量轮次走其固定规则，自适应层级每步按固定轮次计（等它的拷贝），提示词拆分保住其第一刀，专家拆分按驱动报告的链路速率（生成代与宽度，不实测）与池的先验成本做规划。随后从同一起点逐个重放的贪心请求会重复其文本与专家放置；并发请求只在同一窗口被准入时才重复。弹性 KV 在启动检查点预留后的空闲显存基础上规划其专家缓存切割（按 32 MiB 取整）。若该查询失败，用实时空间；否则只有比规划低 256 MiB 以上的实时空间才会覆盖它。两种回退都会警告。它改变的是专家由哪条路径计算（GPU 或 CPU），不改变任一侧的算术。`qwen4exp` 包（Flash-Next、Qwen4-MoE）具备以上全部；其他模型具备草稿策略，以及模型实测其批量轮次处（DeepSeek V4.1、Mistral 5）的批量轮次。用于基准测试；与 `--diag-tier-frozen` 相对：[placement](placement.md)。配置：`engine` 下 `"reproducible": true`。 |
+
+在 Qwen4 上，`--profile` 在最后一个活动请求结束时报告 GPU 阶段，更长的运行中每 256 个批量窗口报告一次。在主机规划的窗口上，`waitB` 测量等待 PCIe 规划的时间，`PCIe stage` 测量权重拷贝与指针更新，`PCIe grp` 测量专家计算。在 GPU 上规划的窗口跳过这些阶段。
 
 带部分驻留的[自适应专家层级](adaptive.md)重放 `--reproducible` 时，检查启动日志里的专家缓存槽数。
 用 [`--expert-cache auto`](index.md#专家缓存与内存) 时，可用显存可能在两次启动之间改变那个数目。

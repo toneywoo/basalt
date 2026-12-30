@@ -1,6 +1,6 @@
 # DeepSeek-V4.1-Flash 精度
 
-> 译自 [docs/precision/deepseek41.md](../../docs/precision/deepseek41.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/deepseek41.md](../../docs/precision/deepseek41.md)｜基线 commit `9aa42c609`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 DeepSeek 在哪里舍入以及它的输出如何比较。指南：[DeepSeek](../models/deepseek41.md)。
 方法：[质量套件](quality-suite.md)（首选）。本页上的 KLD、PPL 与 top-1 数字是用 [wikitext KLD](quality.md#wikitext-kld) 测的。
@@ -93,6 +93,8 @@ token 后分道。固定放置上的固定提示词精确重复。
 按块配对，KLD 差是 +0.00016（95% CI -0.00113 到 +0.00145）、top-1 -0.05 点（-0.24 到 +0.14）。
 
 单块离散卡、无 peer 也无 STQ/EXL3 层时，至少 128 token、被路由配对少于 50,000 的提示词分块可以用实测代价把 RAM 专家派给多 worker CPU 池。GPU MMQ 用 q8_1 激活，而 CPU 专家用与解码相同的原生量化（例如 IQ 权重的 Q8_K）。每个不同的输入只量化一次，即便几个专家都用它。拆分取决于实测速率，按模型实例、格式与活动 worker 数缓存。重新校准可以改变拆分、因而改变舍入。`--reproducible` 跳过校准并保留每 CPU 专家八行的固定上限。
+
+其他提示词使用那个固定上限，例外是带副卡的 512 token 或更长的拆分读取不给 CPU 任何行。该上限跳过向主卡复制已在进行中的专家，于是由卡而不是 CPU 对该专家做舍入；`--reproducible` 不跳过。对着 `dsv41-bf16-base.kld`（100 块、25,500 行、peer 模式两卡、放置钉住），与父构建（其规则无视拷贝）对比：平均 KLD 0.398248 到 0.400129、配对 +0.001881（95% CI -0.000261 到 +0.004093）、top-1 80.33% 到 80.34%（+0.02 点、-0.20 到 +0.24）、PPL 比 0.99976（0.99648 到 1.00298）。
 
 ### 提示词跳过
 
