@@ -1,6 +1,6 @@
 # Muse Glimmer 1.5 精度
 
-> 译自 [docs/precision/museglimmer.md](../../docs/precision/museglimmer.md)｜基线 commit `7f3f2584a`（2026-12-30 随上游 main 重译）｜2026-12-21 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/museglimmer.md](../../docs/precision/museglimmer.md)｜基线 commit `c3500f69`（2026-12-31 随上游 main 重译）｜2026-12-21 译｜[索引与约定](../INDEX.md)
 
 Muse Glimmer 1.5 在哪里舍入、以及它的输出如何对比。指南：[Muse Glimmer 1.5](../models/museglimmer.md)。包：[模型文件](../model-file/museglimmer.md)。
 
@@ -104,6 +104,14 @@ PPL 比率 1.071 +- 0.002。带 `--kv nvfp4` 时同样的行得平均 KLD 0.0538
 ```sh
 basalt-bench --model Muse-Glimmer-1.5-30B-STQ-3.50bpw-Attn4.00.basalt --kv fp16 --spec 0 --quality ref_glimmer15_bf16_assistant.safetensors --quality-max-context 36864 --quality-boot 2000
 ```
+
+### STQ DFlash 2 起草器
+
+包也可以把 DFlash 2 起草器的 51 个稠密投影（`dflash.fc.0..4`、每层的注意力与 MLP 权重、`attn_conv.weight`/`ffn_conv.weight` 与 `dflash.selector.hidden.weight`）中任意或全部存为 `STQ_PAIR1` 格式、直接从 `meta-models/Muse-Glimmer-1.5-30B-assistant` 的 BF16 量化，同时让 `dflash.selector.pred`、`dflash.selector.succ`、起草器范数与 `*_conv.base` 内核保持它们原来的格式。这独立于主干格式（对 NVFP4、MXFP8 与 STQ 主干都工作）、且让目标主干与投机验证路径不变：
+
+- **目标质量：** 在全部三个受测配置（单卡 `STQ-3.50bpw-Attn4.00` 带 `0.87 GiB` 与 `0.95 GiB` STQ 起草器、双 GPU 拆分 `NVFP4` 带 `0.87 GiB` STQ 起草器）上，`--spec 16` 的贪心输出在 128 个生成 token 上逐位（SHA-256）匹配 `--spec 0`；没有跑单独的目标分布 KLD 套件。
+- **占用：** 混合码率分配（FFN 2.00 bpw、注意力/FC/conv 2.75 bpw、`selector.hidden` 3.00 bpw）把起草器权重从 `1.74 GiB` 裁到 `0.87 GiB`（`−50%`）；把 STQ 起草器权重打包进单个 4 KiB 对齐的 slab 并跳过 cuBLAS 提示词工作区，再把总卡片占用减少约 `~1.02–1.27 GiB`（让 `STQ-3.50bpw-Attn4.00` + 32K INT8 KV + DFlash 2 在默认 1024 MiB 显存预留下装进 16 GB）。
+- **接受与延迟：** DFlash 2 解码块（`T = 16`）受带宽限制，读一半的权重字节把草稿遍延迟降低（每窗口 `3.13 ms` 对 `3.50 ms`），同时接受率在 `conv`、`struct` 与 `prose` 上保持在原生 NVFP4 起草器的约 0.3–0.6 pp 之内。这些对比里，只有 51 个稠密投影从 BF16 发布量化；其余 34 个起草器张量（`dflash.selector.pred`、`dflash.selector.succ`、范数与 `*_conv.base`）与发布的 NVFP4 发布包逐字节相同。
 
 ## 8 位包
 

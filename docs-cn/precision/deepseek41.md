@@ -1,6 +1,6 @@
 # DeepSeek-V4.1-Flash 精度
 
-> 译自 [docs/precision/deepseek41.md](../../docs/precision/deepseek41.md)｜基线 commit `9aa42c609`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/deepseek41.md](../../docs/precision/deepseek41.md)｜基线 commit `c3500f69`（2026-12-31 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 DeepSeek 在哪里舍入以及它的输出如何比较。指南：[DeepSeek](../models/deepseek41.md)。
 方法：[质量套件](quality-suite.md)（首选）。本页上的 KLD、PPL 与 top-1 数字是用 [wikitext KLD](quality.md#wikitext-kld) 测的。
@@ -23,7 +23,7 @@ DeepSeek 在哪里舍入以及它的输出如何比较。指南：[DeepSeek](../
 | 被路由专家（UD-Q2_K_XL） | IQ2_XXS、IQ2_XS、IQ2_S 或 IQ3_XXS 的 gate/up；IQ2_XXS、IQ3_XXS、IQ3_S 或 MXFP4 的 down | q8_1 激活（GPU）、Q8_K（CPU；MXFP4：Q8_0）；fp32 规模 |
 | 被路由专家（STQ PAIR1、布局 v8） | 16x16 Hadamard-128 旋转的 PAIR1 trellis tile：W16 类型 192..212（n24..64）与 213..216（sub-24 n16..22）、带 16 位码字窗口；W18 类型 217..227（n44..64）、带 18 位窗口；1.00 到 4.00 bpw；一个包可以按专家混合两种窗口 | fp32 激活、fp16x2 码本解码与 fp32 累加（GPU）、带符号 15 位（`q15`）Hadamard-128 旋转激活、纯整数对解码（在标量、AVX2、AVX2-VNNI 与 AVX-512 间逐位精确）、fp16 反量化与 fp16 GEMM（提示词）；fp32 中钳制的 SwiGLU |
 | 注意力与共享专家投影 | Q6_K、Q5_K 或 Q8_0 | q8_1（解码）；fp16 块规模 int8 mma（提示词） |
-| Engram 表 | IQ4_NL、Q2_0、Q4_K、Q5_K、Q6_K、MXFP4 或 MXFP8、每行 256 值 | 在主机上反量化为 fp32 |
+| Engram 表 | IQ4_NL、Q2_0、Q4_K、Q5_K、Q6_K、MXFP4 或 MXFP8、每行 256 值 | 反量化为 fp32（支持的格式在提示词暂存期间于 GPU、解码期间在主机；逐位精确） |
 | 压缩器与索引器投影 | BF16 | fp32 激活与累加 |
 | 范数、路由器、hyper-connection | F32 | fp32 |
 | 窗口行（最近 128 个潜变量） | E4M3、每 32 值一个 2 的幂规模（`--kv fp16`：fp16） | 解码为 fp16；fp16 张量核 MMA 按 32 维 / 16 键 tile 刷到 fp32、fp32 softmax 与合并（对 fp32 约 3e-4 相对 RMS） |

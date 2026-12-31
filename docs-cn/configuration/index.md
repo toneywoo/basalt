@@ -1,6 +1,6 @@
 # 配置参考
 
-> 译自 [docs/configuration/index.md](../../docs/configuration/index.md)｜基线 commit `7f3f2584a`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/index.md](../../docs/configuration/index.md)｜基线 commit `c3500f69`（2026-12-31 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 所有设置：服务器选项、引擎参数与采样字段。对速度与精度的影响：[运行](../running.md)、[精度](../precision/index.md)。
 
@@ -244,7 +244,7 @@ pattern 匹配解码后的字符串值；文法规则匹配它的 JSON 编码。
 | `conversation-cache-min-free-mib` | entry or engine | MiB | 2560 | 驻留时保持空闲的物理 RAM。 |
 | `conversation-cache-min-tokens` | entry or engine | token | 0 | 只驻留不少于此时数的对话。 |
 | `conversation-idle-seconds` | entry or engine | 秒 | 0（从不） | 空闲对话这么久没有轮次后离开显存：RAM 或磁盘层级收得下就去，否则丢弃。它的单元回到 KV 池与专家缓存。当运行中的请求要它的空间时，超时而没有层级收的对话也被丢弃——没有这个设置时它留在显存里。 |
-| `conversation-cache-eviction` | entry or engine | `lru` 或 `value` | `lru` | 压力下哪个驻留对话先离开 RAM 缓存：最旧的，或按每 MiB 保留量节省的提示词读取最少的。 |
+| `conversation-cache-eviction` | entry or engine | `lru` 或 `value` | `lru` | 压力下哪个驻留对话先离开 RAM 与磁盘缓存：最旧的，或按每 MiB 保留量节省的提示词读取最少的。 |
 | `conversation-cache-park-mode` | entry or engine | `auto`、`stream` 或 `image` | `auto` | 停放如何到达磁盘层。`auto` 在 RAM 层放不下的图像、或 RAM 无法准入时从会话流式写出。在集成 GPU 上它也偏好流式空闲槽。`stream` 在磁盘层肯收的任何地方都流式。`image` 把整幅图像保持在 RAM 里直到写者拿到它。[运行](../running.md#磁盘上的对话--conversation-cache-disk-mib) |
 | `conversation-cache-disk-mib` | entry or engine | MiB | 0（关） | 驻留对话的磁盘预算。[运行](../running.md) |
 | `conversation-cache-disk-queue-mib` | entry or engine | MiB | 4096 | 排队快照（含正在写的那一个）的 RAM 上限。来自会话的直接写绕过这个上限；RAM 层放不下的停放从会话写出（`conversation-cache-park-mode`）。设 `conversation-cache-disk-mib` 为 0 可关闭磁盘缓存。[运行](../running.md#磁盘上的对话--conversation-cache-disk-mib) |

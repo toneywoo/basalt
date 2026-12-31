@@ -1,6 +1,6 @@
 # Qwen3.6-35B-A3B
 
-> 译自 [docs/models/qwen36-35b-a3b.md](../../docs/models/qwen36-35b-a3b.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/qwen36-35b-a3b.md](../../docs/models/qwen36-35b-a3b.md)｜基线 commit `c3500f69`（2026-12-31 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 **Qwen3.6-35B-A3B 已弃用。** 默认构建包含它的后继 [Qwen4-35B-A3B](qwen4-35b-a3b.md)。
 要运行已有的 Qwen3.6-35B-A3B 包，用 `-DBASALT_MODELS=qwen35moe` [从源码构建](../building.md#只构建部分模型)。
@@ -13,6 +13,8 @@
 
 - 下载：[Hugging Face](https://huggingface.co/jesdga/Qwen3.6-35B-A3B-Basalt)（`hf download jesdga/Qwen3.6-35B-A3B-Basalt Qwen3.6-35B-A3B-NVFP4.basalt --local-dir models`）。
 - 从 BF16 检查点构建：[model file](../model-file/qwen36-35b-a3b.md)。
+
+对没有 next-token head 的 `qwen35moe` 检查点，没有 `mtp.*` 权重时转换器接受缺失或为零的 `mtp_num_hidden_layers`。得到的包没有 MTP 起草器。
 
 ## 架构
 

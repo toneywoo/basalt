@@ -1,6 +1,6 @@
 # Muse Glimmer 1.5 包
 
-> 译自 [docs/model-file/museglimmer.md](../../docs/model-file/museglimmer.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-21 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/model-file/museglimmer.md](../../docs/model-file/museglimmer.md)｜基线 commit `c3500f69`（2026-12-31 随上游 main 重译）｜2026-12-21 译｜[索引与约定](../INDEX.md)
 
 包（`Muse-Glimmer-1.5-30B-NVFP4.basalt`）仅从 Meta 的 NVFP4 发布构建
 （[meta-models/Muse-Glimmer-1.5-30B-NVFP4](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4)，Apache-2.0）：
@@ -49,8 +49,8 @@ python3 tools/convert/convert.py --checkpoint Muse-Glimmer-1.5-30B-NVFP4 --draft
 
 | 部分 | 格式 |
 | --- | --- |
-| 特征投影（`dflash.fc.0` .. `dflash.fc.4`：发布在五层输出并排上的矩阵、切成它的五个列块、每层一个、码与规模不变）、注意力（`attn_q`、`attn_k`、`attn_v`、`attn_output`）与 MLP（`ffn_gate`、`ffn_up`、`ffn_down`）投影 | NVFP4（类型 45、`NVFP4_PLANES`）同模型的、每个带它的 FP32 `weight_scale_2` 作为 `<name>.scale` |
-| 卷积（`attn_conv` / `ffn_conv`：`.weight` 内核投影、`.base` 基内核）、范数、选择器（`selector.hidden.weight`、`selector.pred`、`selector.succ`） | BF16、按存储 |
+| 特征投影（`dflash.fc.0` .. `dflash.fc.4`：发布在五层输出并排上的矩阵、切成它的五个列块、每层一个、码与规模不变）、注意力（`attn_q`、`attn_k`、`attn_v`、`attn_output`）与 MLP（`ffn_gate`、`ffn_up`、`ffn_down`）投影 | NVFP4（类型 45、`NVFP4_PLANES`）同模型的、每个带它的 FP32 `weight_scale_2` 作为 `<name>.scale`；或选入的 `STQ_PAIR1`（类型 192..212） |
+| 卷积（`attn_conv` / `ffn_conv`：`.weight` 内核投影、`.base` 基内核）、范数、选择器（`selector.hidden.weight`、`selector.pred`、`selector.succ`） | BF16、按存储；`attn_conv.weight`、`ffn_conv.weight` 与 `selector.hidden.weight` 也接受选入的 `STQ_PAIR1`（类型 192..212） |
 
 ## 节
 
@@ -68,9 +68,10 @@ python3 tools/convert/convert.py --verify Muse-Glimmer-1.5-30B-NVFP4.basalt --ch
 
 ## STQ 包
 
-稠密 STQ-Trellis（`PAIR1`）包把 52 层的五个稠密投影（`attn_qgkv`、`attn_output`、`ffn_gate`、`ffn_up`、`ffn_down`）中任意或全部替换为 `STQ_PAIR1` blob、同时保持 token 嵌入、输出 head、范数、视觉塔与 DFlash 2 起草器不变：
+稠密 STQ-Trellis（`PAIR1`）包把 52 层的五个稠密投影（`attn_qgkv`、`attn_output`、`ffn_gate`、`ffn_up`、`ffn_down`）中任意或全部、和/或 DFlash 2 起草器的 51 个稠密 GEMM 投影（`dflash.fc.0..4`、每层的 `attn_q`/`attn_k`/`attn_v`/`attn_output`/`ffn_gate`/`ffn_up`/`ffn_down`、`attn_conv.weight`/`ffn_conv.weight` 与 `dflash.selector.hidden.weight`）替换为 `STQ_PAIR1` blob、同时保持 token 嵌入、输出 head、范数、视觉塔、起草器范数、卷积基与候选查找表（`dflash.selector.pred`、`dflash.selector.succ`）在它们原来的格式里：
 
-- **节与类型：** STQ 投影张量住在 `stq` 节下、用相同的张量名（`<name>.weight`）、类型 id `192..212` 对应 `rate_n = 24..64`（步长 2、1.50 至 4.00 bpw）、形状 `[K, rows]`。
+- **主干格式独立：** STQ 起草器张量逐张量检测、独立于主干格式，对 NVFP4、MXFP8 与 STQ 主干都工作（没有新 CLI flag）。起草器层内，`ffn_gate` 与 `ffn_up` 必须用同一格式（`STQ_PAIR1` 或 NVFP4）。带原生 NVFP4/BF16 起草器的现有包零额外显存或运行时开销。
+- **节与类型：** STQ 投影张量住在 `stq` 节下、用相同的张量名（`<name>.weight`）、类型 id `192..212` 对应 `rate_n = 24..64`（步长 2、1.50 至 4.00 bpw）、形状 `[K, rows]`。所有 `STQ_PAIR1` 起草器矩阵打包进单个 4 KiB 对齐的设备 slab，纯 STQ 起草器跳过 cuBLAS 提示词暂存（`wb_` 与 `blas_ws_`）。
 - **元数据：** `meta.stq` 记录 STQ 格式元数据与逐投影布局（`stq.layout`）；`attn_qgkv` 保持与 NVFP4 包相同的堆叠 `[q, gate, k, v]` 行布局。
 - **校验：** `tools/convert/verify_museglimmer_stq.py` 检查节哈希、张量形状、`STQ_PAIR1` 字节长度，以及对着 BF16 检查点的可选反量化（`tools/convert/test_verify_museglimmer_stq.py`）。
 - **码率图：** 发布于 [Hugging Face](https://huggingface.co/florian862-art/Muse-Glimmer-1.5-30B-STQ-Basalt) 的四档阵容把全部 260 个投影（`52` 层 × `attn_qgkv`、`attn_output`、`ffn_gate`、`ffn_up`、`ffn_down`）以自适应混合码率分配替换（注意力平均比 MLP 多分配 `0.50 bpw`）：`3.50bpw-Attn4.00`（`4.00` attn / `3.00–4.00` MLP、加权平均 `3.59 bpw`）、`3.00bpw-Attn3.50`（`3.25–3.75` / `2.50–3.625`、平均 `3.09 bpw`）、`2.50bpw-Attn3.00`（`2.75–3.25` / `2.00–3.125`、平均 `2.59 bpw`）与 `2.00bpw-Attn2.50`（`2.25–2.75` / `1.625–2.625`、平均 `2.09 bpw`）。

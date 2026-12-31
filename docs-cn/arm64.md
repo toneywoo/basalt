@@ -1,6 +1,6 @@
 # Arm64 与集成 Blackwell GPU
 
-> 译自 [docs/arm64.md](../docs/arm64.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [docs/arm64.md](../docs/arm64.md)｜基线 commit `c3500f69`（2026-12-31 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 Basalt 为带计算能力 12.1 的集成 Blackwell GPU 的 Arm64 构建：Linux 上是 DGX Spark 的 GB10 与
 构建于它的机器；Windows on Arm 上是 RTX Spark 笔记本的 N1X。一个构建为一个 CPU 架构与一个计算
@@ -86,8 +86,9 @@ Windows 下 GPU 还有一份专用的保留、在 NVIDIA 控制面板里定尺�
 
 集成 GPU 在设备内存里持有每一个被路由专家、且没有设置显式 `--resident-budget-gib` 时，
 规划器跳过把可出借的专家槽与自适应交换空位在主机 RAM 里复制一份（在缓存定尺寸之前
-只计费锁定的检查点池、而不是对着统一内存探测 `cudaHostAlloc`）。被逐出或出借的槽
-直接从映射的专家文件回填、而不是拷回主机 RAM 的家。集成 GPU 上省略 `--ple-io` 时，
+只计费锁定的检查点池、而不是对着统一内存探测 `cudaHostAlloc`）。只有部分专家放得下时，
+RAM 副本持有的是没有缓存槽持有的那些专家、以及自适应交换的空位，而不是提示词路径与弹性
+KV 借走的槽。两种情形下，被逐出或出借的槽都直接从映射的专家文件回填。集成 GPU 上省略 `--ple-io` 时，
 只有 n-gram 表、被路由专家（扣除任何为物理 RAM 专设的 carve-out 之后）、
 `--ram-reserve-mib` 与 6 GiB 安全边际都放得进可用物理 RAM 与剩余的 OS commit charge
 两者之内时，Basalt 才自动选 `--ple-io ram`；传 `--ple-io direct` 或 `--ple-io ram`
