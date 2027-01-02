@@ -1,6 +1,6 @@
 # 多块 GPU
 
-> 译自 [docs/architecture/multi-gpu.md](../../docs/architecture/multi-gpu.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/architecture/multi-gpu.md](../../docs/architecture/multi-gpu.md)｜基线 commit `cf67a365`（2027-01-02 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 一次运行如何用超过一块卡，给引擎贡献者。用户挑卡与模式；共享代码放置工作并报告它；每个模型为每个模式填一个小的契约。引擎从不给模式定价或挑模式，一张卡也从不被闲置而用户没有点名它。批量的构建方式相同（见[批量](batching.md)）。面向用户的一面：[configuration/gpus.md](../configuration/gpus.md)。
 
@@ -138,7 +138,7 @@ virtual std::string gpu_report(int card) const;
 | 模型 | peer | split | tensor |
 | --- | --- | --- | --- |
 | Qwen3.8-Flash-Next | 4 卡：专家一个一个分发，外加提示词阶段 | 8 卡 | 拒绝 |
-| DeepSeek-V4.1-Flash | 5 卡：专家按层块 | 2 卡 | 拒绝 |
+| DeepSeek-V4.1-Flash | 9 卡：专家按层块 | 2 卡 | 拒绝 |
 | Hy4-flash 与 Hy4.1-flash | 4 卡：专家按层块 | 2 卡 | 拒绝 |
 | ERNIE-5.5-Flash | 6 卡：专家按层块 | 2 卡 | 拒绝 |
 | Qwen3.8-27B | 2 卡：一个提示词阶段；解码留在主卡 | 8 卡 | 拒绝 |

@@ -1,6 +1,6 @@
 # 模型
 
-> 译自 [docs/models/index.md](../../docs/models/index.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/index.md](../../docs/models/index.md)｜基线 commit `cf67a365`（2027-01-02 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 **Qwen3.6-35B-A3B 已弃用。** 默认构建包含它的后继 [Qwen4-35B-A3B](qwen4-35b-a3b.md)。
 要运行已有的 Qwen3.6-35B-A3B 包，用 `-DBASALT_MODELS=qwen35moe` [从源码构建](../building.md#只构建部分模型)。
@@ -19,7 +19,7 @@
 | 图像 | `--vision dynamic`、GPU 编号或 `cpu` | 仅 `--vision dynamic` | `--vision dynamic` | `--vision dynamic` | `--vision dynamic` | 仅 `--vision dynamic` | 仅 `--vision dynamic` | 仅 `--vision dynamic` | 否（纯文本预览版） | 仅 `--vision dynamic`（26B A4B、31B；12B 包只读文本） | 未移植 | 仅 `--vision dynamic` | 仅 `--vision dynamic` |
 | 视频 | 随图像，且机器上有 FFmpeg（[视频](../running.md#视频)） | 否 | 随图像，且机器上有 FFmpeg | 随图像，且机器上有 FFmpeg | 随图像，且机器上有 FFmpeg | 否 | 否 | 否 | 否 | 否 | 否 | 否 | 是，`--vision dynamic` |
 | `--kv` | fp16（默认）、int8、nvfp4、k8v4、k8v5 | fp8（默认：FP8 窗口、FP4 压缩行）、fp16 | fp16（默认）、int8、nvfp4、k8v5 | fp16（默认）、int8（推荐）、nvfp4；k8v4、k8v5 接受但未实测 | fp16（默认）、int8、nvfp4、k8v5 | fp16（默认）、fp8、int8 与 nvfp4（实验）、f32 | fp16（默认）、fp8、int8 与 nvfp4（实验）、f32 | fp16（默认）、fp8、int8、nvfp4 | fp8（默认：压缩 HCA、FP8 MLA-DSA、MXFP4 索引器）、fp16 | fp16（默认）、fp8 | 无 `--kv`：缓存是 fp32 | fp8（默认）、int8 | fp16（默认）、int8、fp8、nvfp4 |
-| `gpu-mode peer` | 至多 4 卡：专家与提示词层 | 至多 5 卡：专家 | 2 卡：长提示词的最后几层 | 同 Flash-Next（至多 4 卡） | 拒绝（单卡） | 至多 4 卡：专家，STQ `v8` 配 `StqPeerPrefill` | 至多 4 卡：专家，STQ `v8` 配 `StqPeerPrefill` | 2 卡：溢出主卡的专家 | 至多 6 卡：专家、每卡一段层（MXFP4 与 STQ `v8`） | 拒绝 | 2 卡：专家；配 `-DPEER_ADA=ON` 的 sm_89 副卡 | 至多 6 卡：专家、每卡分得每一层的一份 | 拒绝 |
+| `gpu-mode peer` | 至多 4 卡：专家与提示词层 | 至多 9 卡：专家 | 2 卡：长提示词的最后几层 | 同 Flash-Next（至多 4 卡） | 拒绝（单卡） | 至多 4 卡：专家，STQ `v8` 配 `StqPeerPrefill` | 至多 4 卡：专家，STQ `v8` 配 `StqPeerPrefill` | 2 卡：溢出主卡的专家 | 至多 6 卡：专家、每卡一段层（MXFP4 与 STQ `v8`） | 拒绝 | 2 卡：专家；配 `-DPEER_ADA=ON` 的 sm_89 副卡 | 至多 6 卡：专家、每卡分得每一层的一份 | 拒绝 |
 | `gpu-mode split` | 至多 8 卡 | 2 卡 | 至多 8 卡 | 同 Flash-Next（至多 8 卡） | 拒绝（单卡） | 2 卡 | 2 卡 | 2 卡 | 2 卡 | 拒绝 | 拒绝 | 拒绝 | 至多 8 卡，主卡先填满 |
 | 默认用卡 | 仅主卡 | 仅主卡 | 仅主卡 | 仅主卡；16 GB 卡上放不进显存的专家在 RAM | 仅主卡 | 仅主卡 | 仅主卡 | 主卡，上下文需要专家空间时专家在 RAM | 仅主卡 | 主卡；26B A4B 的专家在卡放不下时在 RAM | 仅主卡；专家在 RAM，每层副本数随卡的空闲内存 | 仅主卡；专家在 RAM，每层副本数随卡的空闲内存 | 仅主卡 |
 | 并行槽 | 是；每槽做草稿 | 是；每槽做草稿 | 是；每槽做草稿 | 是；每槽做草稿；至多 64（`--max-running`，默认 1） | 是；每槽做草稿 | 2 与 4 槽 | 未实测 | 未实测 | 串行（每遍 1 槽） | 未实测 | 否：单序列，KDA 状态按序列 | 是，至多 64；`gpu-mode tensor` 时一个 | 是，至多 64 |

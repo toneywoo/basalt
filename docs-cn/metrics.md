@@ -1,8 +1,8 @@
 # 定容服务器的指标
 
-> 译自 [docs/metrics.md](../docs/metrics.md)｜基线 commit `a90835e`（2026-12-24 随上游 main 重译）｜2026-12-15 译｜[索引与约定](INDEX.md)
+> 译自 [docs/metrics.md](../docs/metrics.md)｜基线 commit `cf67a365`（2027-01-02 随上游 main 重译）｜2026-12-15 译｜[索引与约定](INDEX.md)
 
-`GET /metrics?format=prometheus`（或 `Accept: text/plain` 的抓取）以 Prometheus 文本回答服务器的数字（[统计页](running.md#统计页)）。本页列出定容一台共享服务器的数字：多少请求在同时运行、它们等了多久、KV 缓存有没有空间，以及这占多少 GPU 内存。每个按模型的指标都带 `model_name`；一个模型副本的池报告一个序列，其各副本的数字相加。
+`GET /metrics?format=prometheus`（或 `Accept: text/plain` 的抓取）以 Prometheus 文本回答服务器的数字（[统计页](running.md#统计页)）。本页列出定容一台共享服务器的数字：多少请求在同时运行、它们等了多久、KV 缓存有没有空间，以及这占多少 GPU 内存。每个按模型的指标都带 `model_name`；一个模型副本的池报告一个序列，其各副本的数字相加。对解码窗口，池把已报告的各副本的 token 数、忙碌秒数与按原因计的间隔数相加。它报告它们当中最大的间隔、并像 `/slots` 那样给每个槽的最后间隔编号。
 
 ## 各指标
 
@@ -30,7 +30,7 @@ KV 缓存：
 
 `basalt_requests_finished_total{finished_reason}` 里的 `length` 绝不是 KV 拒绝：那是请求的 `max_tokens` 或其上下文用完。KV 拒绝以 `error` 结束一个请求并计入 `basalt_kv_refused_total`。
 
-GPU 内存：每卡的 `basalt_gpu_memory_used_bytes{gpu,name}` 与 `basalt_gpu_memory_total_bytes{gpu,name}`，每秒采样一次。
+GPU 内存：每卡的 `basalt_gpu_memory_used_bytes{gpu,name}` 与 `basalt_gpu_memory_total_bytes{gpu,name}`，在该卡上至少一个模型已加载且醒着时每秒采样一次。当卡上最后一个模型卸载或入睡时，采样器丢弃它的读数与历史。即使没有模型加载，CPU、RAM 与磁盘采样仍在继续。
 
 专家 RAM：
 

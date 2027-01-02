@@ -1,6 +1,6 @@
 # Arm64 与集成 Blackwell GPU
 
-> 译自 [docs/arm64.md](../docs/arm64.md)｜基线 commit `c3500f69`（2026-12-31 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [docs/arm64.md](../docs/arm64.md)｜基线 commit `cf67a365`（2027-01-02 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 Basalt 为带计算能力 12.1 的集成 Blackwell GPU 的 Arm64 构建：Linux 上是 DGX Spark 的 GB10 与
 构建于它的机器；Windows on Arm 上是 RTX Spark 笔记本的 N1X。一个构建为一个 CPU 架构与一个计算
@@ -56,8 +56,9 @@ NEON kernel 在 MSVC 下与 GCC 下是同样的源码、CMake 自己找到工具
 - **内存次序。** x86 保持加载与存储有序；Arm64 不。平台层（`compiler.hpp`）有 `store_fence`、
   `load_fence`、`prefetch` 与 `cpu_relax`（`isb`）；轮询 GPU 或另一线程所写字的词的主机线程在读取那个词覆盖的东西之前拿一个加载
   围栏、发布它的先拿一个存储围栏。
-- **同步拷贝。** 集成 GPU 上来自 pageable 内存的 `cudaMemcpy` 可以在字节到达设备之前返回、所以
-  引擎的每个同步拷贝经过 `core/device_copy.hpp`、它在之后同步默认流。
+- **同步拷贝。** 来自 pageable 内存的 `cudaMemcpy` 可以在字节到达设备之前返回、独立卡与
+  集成 GPU 都一样、且非阻塞流不为它们等待。字节被这样的流读取的同步拷贝必须经过
+  `core/device_copy.hpp`、它在之后同步默认流。
 
 ## 内存
 

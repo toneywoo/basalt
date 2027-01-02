@@ -1,6 +1,6 @@
 # 诊断与测量参数
 
-> 译自 [docs/configuration/diagnostics.md](../../docs/configuration/diagnostics.md)｜基线 commit `9aa42c609`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/diagnostics.md](../../docs/configuration/diagnostics.md)｜基线 commit `cf67a365`（2027-01-02 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 用于测量、调试与测试引擎的参数。全部默认关闭，且不是配置项。
 二进制：**CLI** = `bin/basalt` 单次运行（`--tokens IDS`）、**serve** = `--serve` 引擎、**bench** = `basalt-bench`。
@@ -32,7 +32,7 @@ PYTHONMALLOC=debug PYTHONTRACEMALLOC=5 python -m serve.server --engine-bin bin/b
 | `--vision-external` | serve | 关 | 服务器接受嵌入来自 `basalt-vision --model FILE` 的图像（服务器的 `vision` 配 GPU 编号时会启动它）。 |
 | `--list-flags` | engine | | 打印本构建接受的参数并退出，不碰 GPU；服务器为检查配置而询问它们。 |
 | `--gpu-plan` | engine | | 以 JSON 打印 `--gpu`、`--gpu-mode` 与 `--gpu-share` 的选择，连同启动会放到每张卡与 RAM 上的东西（[内存节](gpus.md#放得下什么计划的内存节)），并退出。 |
-| `--plan-reclaim-mib CARD:MIB,..` | engine | 无 | 配合 `--gpu-plan`：为替换当前正在运行的进程（它要重启的服务器）的启动，按 `--gpu` 编号以 MiB 计每张卡应在驱动报告的数字之上额外算作空闲的内存。[GPUs](gpus.md#替换正在运行的服务器的启动) |
+| `--plan-reclaim-mib CARD:MIB,..` | engine | 无 | 配合 `--gpu-plan`：每张卡（按 `--gpu` 编号）或主机 RAM（`host:MIB`）以 MiB 计、应在操作系统与驱动报告的数字之上额外算作空闲的内存，用于替换当前正在运行的进程（它要重启的服务器）的启动。[GPUs](gpus.md#替换正在运行的服务器的启动) |
 
 ## 计时与剖析
 

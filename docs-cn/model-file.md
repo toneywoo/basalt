@@ -1,6 +1,6 @@
 # `.basalt` 模型文件
 
-> 译自 [docs/model-file.md](../docs/model-file.md)｜基线 commit `7f3f2584a`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [docs/model-file.md](../docs/model-file.md)｜基线 commit `cf67a365`（2027-01-02 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 一个文件装着引擎、服务器与视觉 sidecar 要加载的一切：权重、分词器与聊天模板、MTP 或 DSpark 草稿器、8 位 hyper-connection 副本、视觉投影器，以及带默认采样的 GGUF 元数据。参数与专家 profile 不在其中。
 
@@ -22,7 +22,7 @@ python3 tools/resplit.py PACK.basalt --in-place --max-part-gb 480       # 就地
 ```
 
   `--in-place` 把其后的片从文件的尾部一块一块移出，每块先从磁盘读回再缩短文件；中断后再运行该命令即继续。
-- **工具。** `verify_pack.py`、`tools/model_file.py` 与服务器经第 1 片读分片的包并把它计为一个，大小是各片之和。向包添加小节（`--into`）或拿包作输入（`--sections-from`、`--splice`）的工具读一个文件：先用 `resplit.py` 把片接起来。
+- **工具。** `verify_pack.py`、`tools/model_file.py` 与服务器经第 1 片读分片的包并把它计为一个，大小是各片之和。向包添加小节（`--into`）或拿包作输入（`--sections-from`、`--splice`）的工具读一个文件：先用 `resplit.py` 把片接起来。[PLE 拼接](#替换-qwen-的-n-gram-表)直接接受第 1 片。
 - **校验内存。** 标准校验器以有界读取检查张量字节。它用 `python3 tools/convert/verify_pack.py PACK.basalt --gguf SOURCE.gguf --max-ram 4G` 接受一个可选的内存预算。预算限制工作缓冲（至少 `64M`），解释器与元数据开销另计。在 Windows 上该选项还限制进程工作集；token 拒绝该上限时工具警告、运行在 worker 预算下继续。从特殊 BF16 源格式转换的包用单独的校验器，且必须省略 `--max-ram`。当 GGUF 缺少来自检查点的张量时，它们需要 `--hf-dir`。
 
 ## 从 GGUF 构建包
@@ -49,6 +49,17 @@ python3 tools/convert/convert.py --gguf MODEL-00001-of-0000N.gguf --mmproj MMPRO
 NVFP4、QAD 与 FP4-Local：[Flash-Next 包](model-file/qwen38-flash-next.md)。
 
 EXL3（由 ExLlamaV3 检查点转换）：[Flash-Next EXL3 包](model-file/qwen38-flash-next.md#flash-next-exl3-包)。
+
+## 替换 Qwen 的 n-gram 表
+
+对 Flash-Next 与 Qwen4 MoE，从同一训练模型的 GGUF 或另一个包取 `per_layer_token_embd.weight`。专家可以用不同的格式。用 `--dry-run` 检查旧表与新表的类型与字节差：
+
+```sh
+python3 tools/convert/convert.py --splice BASE.basalt --ple TABLE.gguf --out NEW.basalt --dry-run
+python3 tools/convert/convert.py --splice BASE.basalt --ple DONOR.basalt --out NEW.basalt
+```
+
+两种供体配两种命令都行。分片的包用第 1 片。头部检查比较形状与可用的 lookup 与词表元数据。仅头部匹配不能辨识微调。写入不经舍入地复制存储的行、更新偏移与校验和、并逐字节保持其他每个张量。为完整的新包留出空间。safetensors 源改用 [`--ple-q`](model-file/qwen4-35b-a3b.md)。
 
 ## Qwen3.8-27B 包
 

@@ -1,6 +1,6 @@
 # 配置参考
 
-> 译自 [docs/configuration/index.md](../../docs/configuration/index.md)｜基线 commit `c3500f69`（2026-12-31 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/index.md](../../docs/configuration/index.md)｜基线 commit `cf67a365`（2027-01-02 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 所有设置：服务器选项、引擎参数与采样字段。对速度与精度的影响：[运行](../running.md)、[精度](../precision/index.md)。
 
@@ -44,7 +44,7 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 | 设置 | 规则 |
 | --- | --- |
 | `peer-exclusive` | 仅 Flash-Next。仅在有副卡、且完整专家套装放不进空闲 RAM 而去掉副卡份额后放得下时才开 |
-| `resident` | 仅 Flash-Next。高于安全下限的空闲 RAM，上限为 GPU 不持有的专家。Windows 与 WSL2 上，副本页锁定时，它的整个 arena（专家、自适应交换的空位与提示词路径的出借区）还被限制在机器总 RAM 的 45%：上限先装最热的专家，且当上限容得下整个专家集、专家跑在一张卡上时保留出借区（peer 启动只钉住专家与空位） |
+| `resident` | 仅 Flash-Next。高于安全下限的空闲 RAM，上限为 GPU 不持有的专家。Windows 与 WSL2 上，副本页锁定时，它的整个 arena（专家、自适应交换的空位与提示词路径的出借区）还被限制在机器总 RAM 的 45%：上限先装最热的专家，且当上限容得下整个专家集时在上限剩下的部分里保留出借区 |
 | `pool-affinity` | `auto` |
 | `pool-workers` | 物理核数减主机线程；混合 CPU 上为 P 核减一再加 E 核（Linux 内核列出的低功耗 E 核不分配工作线程），在八分之一的逻辑 CPU（至少两个）不会保持空闲的地方再减去；非混合 SMT CPU 上为物理工作核加半个 SMT 兄弟（在主机线程之外留至少两个逻辑处理器）。最初几个解码窗口拿该数对较小的数（混合上为半 E 核，SMT 上为物理工作核）实测并留更快者（一行 info 点名；Inkling 2 Mini 不做实测、直接跑较小的数） |
 
@@ -71,6 +71,7 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 | `api-key-file` | 命令行 | 路径 | 无 | 从该文件第一行读取 key，使其不进程列表。不与 `api-key` 同用。仅命令行。 |
 | `allowed-host` | server | 字符串，可重复 | 无 | 同时应答此 `Host` 名；`"*"` 关闭该检查。 |
 | `cors-origin` | server | 字符串，可重复 | 无 | 允许此来源的网页调用 `/v1/*`。 |
+| `max-output-tokens` | entry or engine | 整数 | `0` | 限制每个请求或流式输入分块生成的 token 数。未设限制时用此上限与剩余上下文中较小的那个。零关闭该上限。 |
 | `fit-max-tokens` | entry or engine | 开关 | 关 | 把 `max_tokens` 钳到剩余上下文，而不是回 400。 |
 | `open` | server | 开关 | 关 | 就绪时打开网页。 |
 | `lazy` | server | 开关 | 关 | 启动时不加载；第一个请求时加载。丢弃 sidecar 编码器。 |
@@ -99,7 +100,7 @@ bin/basalt serve MODEL.basalt [--python PY] [options]
 | `terse` | entry or engine | 开关 | 关 | 为未设 `chat_template_kwargs.terse` 的请求把 Qwen Sharp 简短块追加到提示词；请求自己的值优先。仅 Qwen4。见[采样](sampling.md)。 |
 | `reasoning-budget-tokens` | entry or engine | 整数 | `0` | 未指名预算的请求的思考预算。请求自己的值优先。 |
 | `reasoning-wrap-up` | entry or engine | `model` 或 `bare` | `model` | 到达思考预算时，`bare` 只写闭合标记。`model` 在可用且放得下时加上模型的收尾句。见[采样](sampling.md#思考)。 |
-| `thinking-loop-tokens` | entry or engine | 整数 | `256` | 一个 token 连续重复此时数即结束思考；`0` 关闭。 |
+| `thinking-loop-tokens` | entry or engine | 整数 | `256` | 一个 token 连续重复此时数、或一段至多 64 token 的文字逐字重复超过此时数且至少 8 次时结束思考；`0` 关闭。 |
 | `thinking-max-codeblocks` | entry or engine | 整数 | `0` | 思考写满此时数的围栏代码块（` ``` `）即结束；`0` 关闭（例如 `6` 到 `8`）。 |
 | `answer-room` | entry or engine | `auto` 或整数 | `auto` | 为关闭思考与回答保留的输出 token：`auto`，或固定数（`0`：不保留）。见[采样](sampling.md#思考)。 |
 | `config` | 命令行 | 路径 | 无 | 配置文件。仅命令行。 |
@@ -143,9 +144,9 @@ pattern 匹配解码后的字符串值；文法规则匹配它的 JSON 编码。
 | 设置 | Where | 类型、取值 | 默认 | 作用 |
 | --- | --- | --- | --- | --- |
 | `max-context` | entry or engine | token | 8192 | 最长上下文。每个槽都能用到。KV 缓存随之增长。 |
-| `kv` | entry or engine | Flash-Next 与 Qwen4-35B-A3B：`fp16`、`int8`、`nvfp4`、`k8v4`、`k8v5`（实验）；DeepSeek：`fp8`、`fp16`；Qwen3.8-27B：`fp16`、`int8`、`nvfp4`、`k8v5`（实验）；Qwen3.6-35B-A3B：`fp16`、`int8`、`nvfp4`、`k8v5`（实验）；Hy4-flash：`fp16`、`fp8`、`int8`（实验）、`nvfp4`（实验）、`f32`；Inkling 2 Mini：`fp16`、`fp8`、`int8`、`nvfp4`；ERNIE-5.5-Flash：`fp8`、`fp16`；Gemma 4：`fp16`、`fp8`、`nvfp4`；Mistral 5 Nano：`fp8`、`int8`；Muse Glimmer 1.5：`fp16`、`fp8`、`int8`、`nvfp4` | Flash-Next `fp16`、Qwen4-35B-A3B `fp16`、DeepSeek `fp8`、Qwen3.8-27B `fp16`、Qwen3.6-35B-A3B `fp16`、Hy4-flash `fp16`、Inkling 2 Mini `fp16`、ERNIE-5.5-Flash `fp8`、Gemma 4 `fp16`、Mistral 5 Nano `fp8`、Muse Glimmer 1.5 `fp16` | KV 存储。Qwen3.8-27B：`int8` 每位置内存约为 `fp16` 的一半，`nvfp4` 约四分之一。`nvfp4` 支持单卡、`peer` 与 `split`，不能与 `kv-resident` 组合（[指南](../models/qwen38-27b.md#内存)）。Flash-Next 与 Qwen4-35B-A3B：`int8` 显存减半（Qwen4-35B-A3B 推荐；`fp16`、`int8`、`nvfp4` 为实测值，[指南](../models/qwen4-35b-a3b.md#内存与卡)）；`nvfp4` 是旋转后的 4 位（每 16 值一个 E4M3 规模的 E2M1 码），内存约为 `int8` 的一半，常驻或流式窗口共用；`k8v4` 保持 K 为 int8、V 为 4 位（每单元 816 字节，对 `int8` 的 1,056）；`k8v5` 两侧都旋转、K 打包为 Q8_0、V 打包为 Q5_1（Flash-Next 每单元 928 字节，为 fp16 的 45.3%；Qwen3.8-27B 每位置 29 KiB 对 `int8` 的 33；Qwen3.6-35B-A3B 9.1 KiB 对 10.3）；`k8v4` 不与 `kv-resident` 同用，`k8v5` 把每个单元保持在一块卡上。DeepSeek：`fp8` 按模型参考舍入（FP8 窗口行、FP4 压缩行与索引键，每位置 920 字节）；`fp16` 保留未舍入值（每位置 3,200 字节）。Hy4-flash：`fp8`、`int8` 与 `nvfp4` 压缩稀疏层的潜行（INT8 与 NVFP4 为实验），`f32` 以 fp32 保留它们（`fp16` 内存的两倍）。Inkling 2 Mini：`fp8` 使全注意力缓存减半（E4M3、单位规模），`int8` 存带每 64 通道一个 fp16 规模的有符号 8 位码（每位置 18 KiB），`nvfp4` 在 8 次全注意力访问上存每 16 通道一个 E4M3 规模的 E2M1 码（每位置 10 KiB；固定滑动窗口环保持 FP8；[指南](../models/inkling2.md#内存)）。ERNIE-5.5-Flash：`fp8` 存压缩的 HCA 行（128:1）、FP8 MLA-DSA 潜行与 MXFP4 索引键（每位置约 4.5 KB，对 `fp16` 约 8.7 KB；[指南](../models/ernie55.md#内存)）。Gemma 4：`fp8` 以单位规模 E4M3 存注意力缓存（[指南](../models/gemma4.md)）。Muse Glimmer 1.5：`int8` 存带每 64 通道一个 fp16 规模的有符号 8 位码（每位置每层 272 字节，对 `fp16` 的 512），`fp8` 单位规模 E4M3，`nvfp4` 按 Meta 的配方：13 个全局层存每 16 通道一个 E4M3 规模的 E2M1 码（每位置每层 144 字节）、39 个窗口层保持 fp16（[指南](../models/museglimmer.md#内存)）。Mistral 5 Nano：`fp8` 按发布的方式存稀疏注意力的行（每 128 通道一个 2 的幂规模的 E4M3，每位置每层 528 字节），`int8` 以带每 128 通道一个规模的有符号 8 位码存同样的行。模型拒绝其他模型的值并点名接受的那些；`/v1/models` 按模型以 `kv` 列出它们（[models](models.md#请求与轮次)）。 |
-| `kv-resident` | entry or engine | 单元数（Flash-Next 与 Qwen4-35B-A3B：最小 20,480；自 10 个验证行起，每行 2,056 个单元）、`host`（Mistral 5 Nano、Muse Glimmer 1.5）或 `auto`（Muse Glimmer 1.5），或 `0` | 0 | Qwen3.8-Flash-Next、Qwen4-35B-A3B 与 Qwen3.8-27B：N 个 KV 单元留在显存，其余在钉住的 RAM（Flash-Next/Qwen4-35B-A3B 上 `int8`、`k8v5` 与 `nvfp4` 槽共享批量窗口；Qwen3.8-27B 把前 N 个位置留在卡上、经总线读其余部分，[指南](../models/qwen38-27b.md#内存)）。Mistral 5 Nano：`host` 以 NVIDIA 主机 NUMA VMM（映射进 GPU 的钉住主机 RAM）而不是显存为弹性 KV 缓存单元兜底，把显存让给专家的家；数值 N > 0 与 `auto` 被拒绝。Muse Glimmer 1.5：`host` 以 NVIDIA 主机 NUMA VMM（映射进 GPU 的钉住主机 RAM）为 13 个全局层的弹性 KV 缓存单元兜底，同时把滑动窗口环留在显存；`auto` 把放得下的全局层尽量留在显存、只把溢出部分放到主机 NUMA VMM；数值 N > 0 被拒绝。 |
-| `kv-disk` | entry or engine | 目录 | 无（关） | Qwen3.8-Flash-Next 与 Qwen4-35B-A3B。把流式 K/V 块以 `DIR` 里的磁盘兜底（无缓冲 `DirectFile` I/O），RAM 里只留显存常驻槽、紧凑规模与一个小暂存环。支持 `--kv int8`（码 + 规模）与未量化的 `--kv fp16`（原始 FP16 块）。需要显式的正 `--kv-resident N`（最小 20,480；自 10 个验证行起，每行 2,056 个单元）与单条活动对话。 |
+| `kv` | entry or engine | Flash-Next 与 Qwen4-35B-A3B：`fp16`、`int8`、`nvfp4`、`k8v4`、`k8v5`（实验）；DeepSeek：`fp8`、`fp16`；Qwen3.8-27B：`fp16`、`int8`、`nvfp4`、`k8v5`（实验）；Qwen3.6-35B-A3B：`fp16`、`int8`、`nvfp4`、`k8v5`（实验）；Hy4-flash：`fp16`、`fp8`、`int8`（实验）、`nvfp4`（实验）、`f32`；Inkling 2 Mini：`fp16`、`fp8`、`int8`、`nvfp4`；ERNIE-5.5-Flash：`fp8`、`fp16`；Gemma 4：`fp16`、`fp8`、`nvfp4`；Mistral 5 Nano：`fp8`、`int8`；Muse Glimmer 1.5：`fp16`、`fp8`、`int8`、`nvfp4` | Flash-Next `fp16`、Qwen4-35B-A3B `fp16`、DeepSeek `fp8`、Qwen3.8-27B `fp16`、Qwen3.6-35B-A3B `fp16`、Hy4-flash `fp16`、Inkling 2 Mini `fp16`、ERNIE-5.5-Flash `fp8`、Gemma 4 `fp16`、Mistral 5 Nano `fp8`、Muse Glimmer 1.5 `fp16` | KV 存储。Qwen3.8-27B：`int8` 每位置内存约为 `fp16` 的一半，`nvfp4` 约四分之一。`nvfp4` 支持单卡、`peer` 与 `split`，不能与 `kv-resident` 组合（[指南](../models/qwen38-27b.md#内存)）。Flash-Next 与 Qwen4-35B-A3B：`int8` 显存减半（Qwen4-35B-A3B 推荐；`fp16`、`int8`、`nvfp4` 为实测值，[指南](../models/qwen4-35b-a3b.md#内存与卡)）；`nvfp4` 是旋转后的 4 位（每 16 值一个 E4M3 规模的 E2M1 码），内存约为 `int8` 的一半，常驻或流式窗口共用；`k8v4` 保持 K 为未旋转的 int8、V 存为旋转的 Q4_0（每值 4 位、每 32 值一个 fp16 规模，每单元 816 字节，对 `int8` 的 1,056）；`k8v5` 两侧都旋转、K 打包为 Q8_0、V 打包为 Q5_1（Flash-Next 每单元 928 字节，为 fp16 的 45.3%；Qwen3.8-27B 每位置 29 KiB 对 `int8` 的 33；Qwen3.6-35B-A3B 9.1 KiB 对 10.3）；`k8v4` 不与 `kv-resident` 同用，`k8v5` 把每个单元保持在一块卡上。DeepSeek：`fp8` 按模型参考舍入（FP8 窗口行、FP4 压缩行与索引键，每位置 920 字节）；`fp16` 保留未舍入值（每位置 3,200 字节）。Hy4-flash：`fp8`、`int8` 与 `nvfp4` 压缩稀疏层的潜行（INT8 与 NVFP4 为实验），`f32` 以 fp32 保留它们（`fp16` 内存的两倍）。Inkling 2 Mini：`fp8` 使全注意力缓存减半（E4M3、单位规模），`int8` 存带每 64 通道一个 fp16 规模的有符号 8 位码（每位置 18 KiB），`nvfp4` 在 8 次全注意力访问上存每 16 通道一个 E4M3 规模的 E2M1 码（每位置 10 KiB；固定滑动窗口环保持 FP8；[指南](../models/inkling2.md#内存)）。ERNIE-5.5-Flash：`fp8` 存压缩的 HCA 行（128:1）、FP8 MLA-DSA 潜行与 MXFP4 索引键（每位置约 4.5 KB，对 `fp16` 约 8.7 KB；[指南](../models/ernie55.md#内存)）。Gemma 4：`fp8` 以单位规模 E4M3 存注意力缓存（[指南](../models/gemma4.md)）。Muse Glimmer 1.5：`int8` 存带每 64 通道一个 fp16 规模的有符号 8 位码（每位置每层 272 字节，对 `fp16` 的 512），`fp8` 单位规模 E4M3，`nvfp4` 按 Meta 的配方：13 个全局层存每 16 通道一个 E4M3 规模的 E2M1 码（每位置每层 144 字节）、39 个窗口层保持 fp16（[指南](../models/museglimmer.md#内存)）。Mistral 5 Nano：`fp8` 按发布的方式存稀疏注意力的行（每 128 通道一个 2 的幂规模的 E4M3，每位置每层 528 字节），`int8` 以带每 128 通道一个规模的有符号 8 位码存同样的行。模型拒绝其他模型的值并点名接受的那些；`/v1/models` 按模型以 `kv` 列出它们（[models](models.md#请求与轮次)）。 |
+| `kv-resident` | entry or engine | 单元数（Flash-Next 与 Qwen4-35B-A3B：最小 20,480；自 10 个验证行起，每行 2,056 个单元）、`host`（Hy4-flash、Mistral 5 Nano、Muse Glimmer 1.5）或 `auto`（Muse Glimmer 1.5），或 `0` | 0 | Qwen3.8-Flash-Next、Qwen4-35B-A3B 与 Qwen3.8-27B：N 个 KV 单元留在显存，其余在钉住的 RAM（Flash-Next/Qwen4-35B-A3B 上 `int8`、`k8v5` 与 `nvfp4` 槽共享批量窗口；Qwen3.8-27B 把前 N 个位置留在卡上、经总线读其余部分，[指南](../models/qwen38-27b.md#内存)）。Hy4-flash：`host` 以 NVIDIA 主机 NUMA VMM（映射进 GPU 的钉住主机 RAM）为稀疏层的潜 KV 行兜底，同时把池化的索引键与滑动窗口环留在显存；数值 N > 0 与 `auto` 被拒绝。Mistral 5 Nano：`host` 以 NVIDIA 主机 NUMA VMM（映射进 GPU 的钉住主机 RAM）而不是显存为弹性 KV 缓存单元兜底，把显存让给专家的家；数值 N > 0 与 `auto` 被拒绝。Muse Glimmer 1.5：`host` 以 NVIDIA 主机 NUMA VMM（映射进 GPU 的钉住主机 RAM）为 13 个全局层的弹性 KV 缓存单元兜底，同时把滑动窗口环留在显存；`auto` 把放得下的全局层尽量留在显存、只把溢出部分放到主机 NUMA VMM；数值 N > 0 被拒绝。 |
+| `kv-disk` | entry or engine | 目录 | 无（关） | Qwen3.8-Flash-Next 与 Qwen4-35B-A3B。把流式 K/V 块以 `DIR` 里的磁盘兜底（无缓冲 `DirectFile` I/O），RAM 里只留显存常驻槽、该格式的规模表（`fp16` 与 `nvfp4` 没有，它们的规模是原样的或内联的）与一个小暂存环。支持 `--kv int8`（码 + 规模）、未量化的 `--kv fp16`（原始 FP16 块）与 `--kv nvfp4`（1152 + 1152 B 的打包块、内联 E4M3 规模在一个 4096 B 扇区里、带 1792 B 的零填充，于是每个块偏移都保持扇区对齐）。需要显式的正 `--kv-resident N`（最小 20,480；自 10 个验证行起，每行 2,056 个单元）与单条活动对话。 |
 | `rope-scaling` | entry or engine | `none`、`linear`、`yarn` | 模型的，否则 `none` | Flash-Next 与 Qwen3.8-27B。扩展到训练长度之外（Qwen3.8-27B：`--max-context` 至多 262,144 x `rope-scale`）。运行期间固定，且改变每个位置的旋转、短提示词也一样（[精度](../precision/qwen38-27b.md#超过-262144-的上下文)）。 |
 | `rope-scale` | entry or engine | number | 模型的，否则 1 | Flash-Next 与 Qwen3.8-27B。`linear` 与 `yarn` 的因子。 |
 | `rope-freq-base`、`rope-freq-scale` | entry or engine | number | 0（模型自带） | Flash-Next 与 Qwen3.8-27B。RoPE 原始值。不了解就保持 0。 |
@@ -159,7 +160,7 @@ pattern 匹配解码后的字符串值；文法规则匹配它的 JSON 编码。
 | `vram-reserve-mib` | entry or engine | MiB | 未设：各模型自带的富余（Flash-Next 700，槽过少的卡上降为 300；Qwen4-35B-A3B 544（Windows 与 WSL2 上 700，它们会页调设备内存），槽过少的卡上同样降为 300；Gemma 4、Inkling-2-Mini 与 Muse Glimmer 1.5 1 GiB；Hy4-flash 512 MiB；Mistral 5 Nano 512 MiB） | 主卡上为图、暂存与 head 保持空闲的显存。Flash-Next 与 Qwen4-35B-A3B 还会在其之外计入专家缓存加载后所取的东西（窗口缓冲与图、最初几个请求分配的），因此引擎就绪后与请求之间这些是空闲的，只有请求的暂存从中支出。给定的值在所有模型上含义相同并被保留，包括 0。唯一的例外是模型需要的下限（Linux 128 MiB、Windows 与 WSL2 256，驱动会在其以下页调；GLM 的晚加载空间可将其抬得更高）：更小的值被抬到下限，启动日志的 `VRAM reserve` 行会说明。Inkling-2-Mini 按所要求的预留定其溢出与会话尺寸，并拒绝满足不了的加载。 |
 | `resident-experts` | entry or engine | 开关 | 有 profile 时开 | Qwen3.8-Flash-Next 与 Qwen4-35B-A3B。把 GPU 不持有的专家保持在页锁定的 RAM。RAM 紧张时回退为文件映射。 |
 | `resident-budget-gib` | entry or engine | GiB | auto | RAM 中的专家至多 N GiB，最热优先。 |
-| `mmap-experts` | entry or engine | 开关 | 关 | Qwen3.8-Flash-Next、Qwen4-35B-A3B 与 Mistral 5 Nano。用文件映射代替 RAM 副本（Mistral 5 保持显存的家钉住、卡外专家经 mmap 兜底）。重启后的最初几轮因缺页调入而更慢，基准测试应丢弃它们。 |
+| `mmap-experts` | entry or engine | 开关 | 关 | Qwen3.8-Flash-Next、Qwen4-35B-A3B 与 Mistral 5 Nano。用文件映射代替 RAM 副本。Mistral 5 把专家的家留在显存。在一块独立 GPU 上它可以用 16 个钉住的暂存缓冲（Nano MXFP4 约 51 MiB）从文件填充空余槽。为被提示词借走的槽补货可能推迟第一个 token 但加快解码。暂存失败时，家仍然可用。重启后的最初几轮因缺页调入而更慢，基准测试应丢弃它们。 |
 | `shared-expert-arena` | entry or engine | 文件路径 | 关 | Qwen3.8-Flash-Next 与 Qwen4-35B-A3B。跨进程共享一个常驻 arena 文件（放到 `/dev/shm`）。第一个引擎填充它。随后的引擎在源文件未变时复用它。替换或修改包之后要用新的 arena 文件。 |
 | `expert-profile` | entry or engine | 文件 | `data/profiles/<arch>-<layers>x<experts>.prof` | 哪些专家从显存开始。 |
 | `expert-profile-save` | entry or engine | 文件 | 关 | Qwen4-35B-A3B、Flash-Next 与 DeepSeek-V4.1。退出时与请求之间保存学到的放置，供下一次启动使用。Qwen4 先排常驻专家。DeepSeek 计解码查找、只重排同一层里同样大小的专家。DeepSeek 上显式的 `--expert-profile` 在启动时优先于保存的文件。每个引擎与包用一个单独的路径。 |
@@ -278,7 +279,7 @@ pattern 匹配解码后的字符串值；文法规则匹配它的 JSON 编码。
 <!-- flag rows: server engine -->
 | 设置 | Where | 类型、取值 | 默认 | 作用 |
 | --- | --- | --- | --- | --- |
-| `adapter` | entry only | 文件、`{"file": FILE, "scale": S, "layers": [A, B], "mode": "add", "decode-only": true}` 或列表 | 关 | Flash-Next、Qwen4-35B-A3B、Muse Glimmer 1.5、Mistral 5 Nano 与 DeepSeek 4.1。模型旁边的 LoRA 适配器或控制向量；以 `base` 代替 `model` 时是一个自己的模型名（[适配器](adapters.md)）。 |
+| `adapter` | entry only | 文件、`{"file": FILE, "scale": S, "layers": [A, B], "mode": "add", "decode-only": true}` 或列表 | 关 | Flash-Next、Qwen4-35B-A3B、Muse Glimmer 1.5、Mistral 5 Nano、DeepSeek 4.1 与 Hy4-flash / Hy4.1-flash。模型旁边的 LoRA 适配器或控制向量；以 `base` 代替 `model` 时是一个自己的模型名（[适配器](adapters.md)）。 |
 
 ## Responses 输出中的思考
 

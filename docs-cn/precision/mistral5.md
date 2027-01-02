@@ -1,6 +1,6 @@
 # Mistral 5 Nano 精度
 
-> 译自 [docs/precision/mistral5.md](../../docs/precision/mistral5.md)｜基线 commit `7f3f2584a`（2026-12-30 随上游 main 重译）｜2026-12-19 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/mistral5.md](../../docs/precision/mistral5.md)｜基线 commit `cf67a365`（2027-01-02 随上游 main 重译）｜2026-12-19 译｜[索引与约定](../INDEX.md)
 
 Mistral 5 Nano Preview 的 `mistral5` 包对着 vLLM 参考运行它的模型所花的代价。发布不是 BF16：它的被路由专家是 MXFP4，它们被训练所在的格式，且不存在它们的 BF16 副本，所以包的专家就是发布自己的位。方法是[质量套件](quality-suite.md)；包与它的转换器在[模型文件](../model-file/mistral5.md)，模型在其[指南](../models/mistral5.md)。
 
@@ -65,9 +65,8 @@ Mistral 5 Nano Preview 的 `mistral5` 包对着 vLLM 参考运行它的模型所
 - **提示词：** 64 行或更多的分块在张量核上以 BF16 扫描 DeltaProduct 状态、一次 16 行（对 FP64 约
   3e-3 的相对状态误差，而一块卡的 FP32 扫描在 1e-6 以内）；更小的分块与不足
   64 行的条带尾部回退到 FP32 标量扫描。经 P2P 残差按行拆分：每卡把它的 FP32 部分和加到
-  另一方的 8 位（块 32）部分和上、每次更新一次舍入；经主机链路部分和以 BF16 跨越。被路由专家的潜
-  scatter-add 用 FP32 原子操作，所以同一提示词的两次运行可以在 2e-6 以下不同，而在一次运行内两卡
-  彼此逐位相同。
+  另一方的 8 位（块 32）部分和上、每次更新一次舍入。经主机链路部分和以 BF16 跨越。
+  在序列并行 prefill 中，每卡按路由槽以固定次序用 FP32 加总它的加权专家输出。
 - **草稿：** 贪心输出在草稿开或关时相同；`mistral5_tp2_parity` 把 `--spec 4` 对着
   `--spec 0` 逐 token 检查，包括一个完整的 32 行验证窗口，并把一块卡对着两块卡在 logits 上检查。
 
@@ -78,6 +77,8 @@ Mistral 5 Nano Preview 的 `mistral5` 包对着 vLLM 参考运行它的模型所
 单卡上 **0.004842 ± 0.000395**（top-1 97.39 ± 0.21%）；单卡 `--kv fp8 --spec 0` 带列主序稀疏 `W_down`
 打分 **0.005252 ± 0.000405**（top-1 97.35 ± 0.20%）、对带 q8_1 CPU down 激活的
 **0.005370 ± 0.000414**（top-1 97.32 ± 0.25%）。
+
+在一次[配对 P2P 运行](https://github.com/jesdga95/basalt/pull/5504#issuecomment-8230071506)中、带 FP8 KV 与草稿关，417 条对话中 27 条用了序列并行 prefill。在全部 491,059 行 assistant 上，固定次序打分 KLD 0.006045 ± 0.000163、top-1 97.2948 ± 0.0632%、PPL 比率 1.005391 ± 0.000212。对着同样起始放置下的原子累加，配对变化是 −0.000014 ± 0.000014 KLD 与 +0.0102 ± 0.0109 百分点的 top-1 一致。
 
 ### AVX2 CPU 专家
 
@@ -148,7 +149,7 @@ token）。475 W 下钉住的 ABBA 解码延迟（ms/窗口）：对话 `7.343 �
 | 仅回退（`414..416`、`192` 次回退） | `3`（`6,873`） | `3/3` 相同 | `+0.000000` | `+0.000000` | `1.000000` |
 | 未触发（`prefill_n <= 320`） | `390`（`446,704`） | `390/390` 相同 | `+0.000000` | `+0.000000` | `1.000000` |
 
-所有子集的每个 95% CI 都跨越零。在这次合并运行里，`scan_fork` 在 20 条短的触发的对话上运行（`152..228`、`35 MiB` 由 `scan_fork` 持有、加 `15 MiB / 32` 分块由 `gdp_scan_tc` 持有）、且在 `410..416` 上没有运行。在 `410..413` 上，`gdp_scan_tc` 拿了 `62 MiB / 128` 持有分块（`4/7` 派发，更新早先单独的 5-of-7 拆分）。在 `414`、`415` 与 `416`（`prefill_n` `24,539`、`28,505` 与 `31,051`）上，`plan_gdp_tc()` 返回 `GdpTcMode::None`，因为 `protect == false` 阻止了借用尾部的使用（留下 `145 MiB` 的借用尾部未被 TC 使用）、且 `free_floor() + kMargin` 之上多余的持有显存低于 `62.3 MiB`（`128` 分块）的条带要求，所以 `414..416` 干净地回退到 FP32 扫描并保持字节相同。`main` `769c099dd` 的 merge `3506daee6` 让 kernel、规划器、头文件与测试保持相同（把 `PromptPath::gdp_input()` 移进 `prompt_gdp_tc.cpp`、并在 `alloc_gdp_tc_buf()` 内掩蔽 `loan_pool`），`7700800c5` 的 merge `0dabb3534` 只在 `prompt.cpp` 里删掉一个空行并收紧一行注释，而合并 `main` `2f74f9bdb` 把 `PromptPath::gdp_input()` 移进 `prompt_products.cpp`（从 `prompt_gdp_tc.cpp` 移除重复的副本）；来自 `769c099dd` 的被路由读取路径在 `--gpu-mode peer` 与 `--diag-tier-frozen` 下都保持禁用。
+所有子集的每个 95% CI 都跨越零。在这次合并运行里，`scan_fork` 在 20 条短的触发的对话上运行（`152..228`、`35 MiB` 由 `scan_fork` 持有、加 `15 MiB / 32` 分块由 `gdp_scan_tc` 持有）、且在 `410..416` 上没有运行。在 `410..413` 上，`gdp_scan_tc` 拿了 `62 MiB / 128` 持有分块（`4/7` 派发，更新早先单独的 5-of-7 拆分）。在 `414`、`415` 与 `416`（`prefill_n` `24,539`、`28,505` 与 `31,051`）上，`plan_gdp_tc()` 返回 `GdpTcMode::None`，因为 `protect == false` 阻止了借用尾部的使用（留下 `145 MiB` 的借用尾部未被 TC 使用）、且 `free_floor() + kMargin` 之上多余的持有显存低于 `62.3 MiB`（`128` 分块）的条带要求，所以 `414..416` 干净地回退到 FP32 扫描并保持字节相同。此后条带也来自未保护借贷的未用末端，所以这样的读取、以及专家填满的卡上的长读取也拿张量核扫描。FP32 扫描（A）对着这个（B）、一块卡、全部 `417` 条对话、冻结的家（`512` 中的 `205`）、`410..416` 全部派发：KLD `0.006015` 与 `0.006005`（配对 `A - B` `+0.000010 ± 0.000012`）、top-1 `97.305%` 与 `97.313%`、PPL/ref `1.005077` 与 `1.005140`。`main` `769c099dd` 的 merge `3506daee6` 让 kernel、规划器、头文件与测试保持相同（把 `PromptPath::gdp_input()` 移进 `prompt_gdp_tc.cpp`、并在 `alloc_gdp_tc_buf()` 内掩蔽 `loan_pool`），`7700800c5` 的 merge `0dabb3534` 只在 `prompt.cpp` 里删掉一个空行并收紧一行注释，而合并 `main` `2f74f9bdb` 把 `PromptPath::gdp_input()` 移进 `prompt_products.cpp`（从 `prompt_gdp_tc.cpp` 移除重复的副本）；来自 `769c099dd` 的被路由读取路径在 `--gpu-mode peer` 与 `--diag-tier-frozen` 下都保持禁用。
 
 ### 更窄的 TP 线路负载：FP8 流与 BF16 潜空间试验、被拒绝
 

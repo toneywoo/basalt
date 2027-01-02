@@ -1,6 +1,6 @@
 # GLM-5.3-Flash
 
-> 译自 [docs/models/glm-5-3-flash.md](../../docs/models/glm-5-3-flash.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/glm-5-3-flash.md](../../docs/models/glm-5-3-flash.md)｜基线 commit `cf67a365`（2027-01-02 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 架构 id `glm5next`，文件架构 `glm5-next`。一个 `.basalt` 文件：45 个模型块加包自带的 next-n 草稿器作为最后一块，KDA（线性注意力）块之间夹稀疏 MLA 块，每层 288 个被路由专家外加一个共享专家，四条流上的 mHC hyper-connections。它与其他模型支持的对比：[模型](index.md)。
 
@@ -154,4 +154,4 @@ CPU 池的份额是层级的第二条链路、不是泄漏：`bus_count` 把卡�
 
 ## 未实测
 
-该模型没有 `gpu-mode split`、空闲休眠、`--kv`、图片或提示词跳过。带 `K` 的 `--logprobs` 被拒绝：会话为困惑度门读窗口的行（`copy_logits`）但不实现 `row_logprobs`，故索要 `K` 的请求得到"该模型不保留 logits"。
+该模型没有 `gpu-mode split`、空闲休眠、`--kv`、图片或提示词跳过。

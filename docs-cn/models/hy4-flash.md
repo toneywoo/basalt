@@ -1,6 +1,6 @@
 # Hy4-flash
 
-> 译自 [docs/models/hy4-flash.md](../../docs/models/hy4-flash.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/hy4-flash.md](../../docs/models/hy4-flash.md)｜基线 commit `cf67a365`（2027-01-02 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 腾讯的 Hy4-flash（`tencent/Hy4-flash`）。运行命令与任何模型相同：`basalt serve PACK`。它与其他模型支持的对比：[模型](index.md)。舍入与质量：[精度](../precision/hy4-flash.md)。
 
@@ -77,6 +77,7 @@ RAM 命中可经不可逐出的取回暂存（fetch scratch）通过 PCIe 暂存
 - **等待：** 解码层的专家求和等待 CPU 与副卡的行时，主卡做完自己的专家后其内存即空闲。它随后把下一层的注意力 gate 与输出乘积（最后一层之后是 head）读进其 L2、至多 56 MB，行到位即停；这些乘积随后读 L2 而非内存。
 - **Engram 表：** 默认从包里按行读取（`--ple-io direct`），故不占自己的 RAM；`--ple-io ram` 在专家层级定尺寸之前预留其 RAM，然后把表按序暂存进 2 MiB 对齐的匿名内存（经 `MADV_HUGEPAGE` 的 hugetlb / 透明大页，支持处无缓冲读取），专家加载完后锁在 RAM；匿名分配失败时回退为只读文件映射。
 - **上下文：** `--max-context` 从 1,024 至 1,048,576，默认 8,192。12 个稀疏层保留每个位置一行；窗口层的环不增长。
+- **主机驻留 KV（`--kv-resident host`）：** 把 12 个稀疏层的池化索引键与 30 个窗口环留在显存，同时以钉住的主机 NUMA VMM RAM 兜底稀疏潜 KV 行（在单卡、`peer` 与 `split` 上都工作），在深上下文时为专家的家释放显存（数值 `N > 0` 与 `auto` 被拒绝；主机 NUMA VMM 不可用时回退到显存）。
 - **缓存精度**默认为 `--kv fp16`。选 `--kv fp8` 或实验性的 `--kv int8` 与 `--kv nvfp4` 可压缩稀疏行。窗口环与池化键保持 FP16。见[布局](../precision/hy4-flash.md#注意力缓存)与 [Hy4.1 质量结果](../precision/hy41-flash.md#缓存精度)。加上池化的索引键，每个位置占：
 
   | | 每位置 | 128K | 256K | 1M |

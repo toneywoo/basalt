@@ -1,6 +1,6 @@
 # 社区跑分
 
-> 译自 [docs/community.md](../docs/community.md)｜基线 commit `7f3f2584a`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
+> 译自 [docs/community.md](../docs/community.md)｜基线 commit `cf67a365`（2027-01-02 随上游 main 重译）｜2026-12-12 译｜[索引与约定](INDEX.md)
 
 [basaltllm.com/community](https://basaltllm.com/community/) 列出用户提交的基准运行、全部用同一预设取得所以行可比。每次运行是一个文件、`docs/community/runs/<model>/<id>.json`、它们共享的预设是 `docs/community/preset.json`。一次运行落在 `main` 上时、一个 action 把文件拷进页面读的表、所以合并的运行在几分钟内出现。
 
@@ -20,7 +20,7 @@
 
 预设在模型支持且不标为实验性时选 INT8 KV。否则它用模型注册的社区格式：DeepSeek 与 ERNIE-5.5-Flash 为 FP8、[Hy4.1-flash](models/hy41-flash.md) 为实验性 INT8。没有这样格式的模型、如 Hy4-flash、运行它的默认。
 
-你需要足够的空闲 RAM 以致没有专家从 SSD 读取；bench 检查这个、否则拒绝打印行。27B 没有专家：bench 改为在它的任何权重坐在主机 RAM 里时拒绝行；它的 token 嵌入（引擎按设计把它留在页锁定 RAM 里）与 `--vision dynamic` 编码器（在 RAM 里等待、按请求加载）不算。
+专家部分坐在 SSD 上的运行也打印行、行标出它的形态：`ssd_experts`（只持在文件上的路由专家有多少）与 `ssd_experts_gib`（它们的大小、GiB）。27B 没有专家：bench 改为在它的任何权重坐在主机 RAM 里时拒绝行；它的 token 嵌入（引擎按设计把它留在页锁定 RAM 里）与 `--vision dynamic` 编码器（在 RAM 里等待、按请求加载）不算。
 
 可选字段、`--community` 在引擎启动之前记录（`basalt-bench --hardware` 单独打印它们）：
 

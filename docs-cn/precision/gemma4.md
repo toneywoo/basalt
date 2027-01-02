@@ -1,6 +1,6 @@
 # Gemma 4 精度
 
-> 译自 [docs/precision/gemma4.md](../../docs/precision/gemma4.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/gemma4.md](../../docs/precision/gemma4.md)｜基线 commit `cf67a365`（2027-01-02 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Gemma 4 在哪里舍入以及它的输出如何比较。方法：[质量套件](quality-suite.md)。指南：
 [Gemma 4](../models/gemma4.md)。
@@ -49,7 +49,7 @@ Gemma 4 在哪里舍入以及它的输出如何比较。方法：[质量套件](
 | 注意力 | fp16 或 E4M3 缓存 | fp16 张量核、fp32 分数、softmax 与求和；解码：query 为两个 fp16 项（fp32 精度的分数）、概率 fp16；提示词分块：query 与概率 fp16；完整层的键在 fp32 中从它的存储值旋转、然后舍入为 fp16 |
 | 范数、残差、softcap | F32 | fp32 |
 
-提示词分块的舍入与解码的行不同；至多 16 token 的读取作为解码窗口运行并按解码的行舍入。
+提示词分块的舍入与解码的行不同；在分块的前 16 行之内结束的读取作为解码窗口运行并按解码的行舍入。
 
 ## 注意力缓存
 

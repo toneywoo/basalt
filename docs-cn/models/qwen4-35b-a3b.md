@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B
 
-> 译自 [docs/models/qwen4-35b-a3b.md](../../docs/models/qwen4-35b-a3b.md)｜基线 commit `c3500f69`（2026-12-31 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/models/qwen4-35b-a3b.md](../../docs/models/qwen4-35b-a3b.md)｜基线 commit `cf67a365`（2027-01-02 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Qwen 的首个 Qwen4 发布，Qwen4-Exp 架构（`qwen4exp`，[Flash-Next](qwen38-flash-next.md) 所用的那个）按其自身宽度。在一块 Blackwell GPU 上运行，命令与任何模型相同：`basalt serve PACK`。它与其他模型支持的对比：[模型](index.md)。舍入与质量：[精度](../precision/qwen4-35b-a3b.md)。
 
@@ -90,8 +90,8 @@ bin/basalt serve Qwen4-35B-A3B-NVFP4.basalt --kv int8 --max-context 262144 --ple
 - **单卡：** 32 GB 卡上每个专家都常驻，n-gram 表的行按需从 SSD 读取（`--ple-io ram` 改为把表锁在 RAM，读行更快、占 RAM）。
 - **16 GB 卡：** 放不下的专家留在共享专家层级的 RAM 中，自适应交换放置对话用到的那些。单块 RTX 5060 Ti（`"gpu": "1"`）上草稿、图像、视频、工具与并行槽全部可跑。随包 profile（`data/profiles/qwen4exp-40x256.prof`）就是在那块卡上学的。
 - **上下文：** `--max-context`，默认 8,192，至多 1,048,576。`--kv` 默认 `fp16`；`int8`（推荐）或 `nvfp4`。1,048,576 单元时 `--kv nvfp4` 让每个专家都留在显存（RTX 5090、NVFP4 包）。`--kv-resident N` 把 N 个单元留在显存、其余在钉住的 RAM（[KV 缓存格式](#kv-缓存格式)）。
-  配 `--kv int8` 或未量化的 `--kv fp16` 时，`--kv-disk DIR` 改为从磁盘流式传输剩余的 K/V 块
-  （FP16 块为 8192 B，是 INT8 块的两倍）。显式设定 `--kv-resident N`
+  配 `--kv int8`、`--kv nvfp4` 或未量化的 `--kv fp16` 时，`--kv-disk DIR` 改为从磁盘流式传输剩余的 K/V 块
+  （INT8 与 NVFP4 用一个 4096 B 扇区；FP16 块为 8192 B，是 INT8 块的两倍）。显式设定 `--kv-resident N`
   （见[驻留下限](../configuration/index.md#上下文与-kv-缓存)），并运行单条活动对话、
   关闭对话驻留。拆分模式不受支持。peer 模式下有多块卡时，使用 `--no-prompt-split`。
 - **槽：** 默认一次一个请求，除非 `--max-running N` 要求至多 64；每槽的单元与循环状态来自 KV 池（[运行](../running.md#并发请求)）。超出槽数的请求排队，池有空间时准入。`--kv-pool N` 或 `full` 从启动结束起兜住池中这么多 KV。
@@ -177,3 +177,9 @@ RTX 5090 400 W、`--kv int8`、`--ple-io ram`、`--max-context 262144`、一次�
 略低于 int8 的单元（散文、C=64 稳态、500K）差在接受率而非速度：每窗口时间相等或更低。
 
 `--kv-resident N` 从钉住的 RAM 流式传输缓存。`nvfp4` 时流式缓存接受融合的解码前奏、其槽共享批量窗口（resolve 在并行块上运行、PDL 相连），且其输出与常驻缓存逐位一致。同卡 32K 下流式 `nvfp4`：结构化输出 1,152 tok/s 对常驻的 1,178，16 并发请求 4,359 对 4,488。128K 与 500K 下低 7 至 9%（PCIe 页拷贝），500K 时省 2.7 GiB。流式 `fp16` 与 `k8v4` 仍要轮流。
+
+要在运行中的服务器上检查长上下文抽取，运行
+`python3 tools/long_extraction.py --base http://127.0.0.1:PORT --tokens 4096 32768`。
+合成的简报用英语与巴西葡萄牙语询问条款编号与批准的金额。
+在每个目标之上为聊天格式化与 240 个生成 token 留出空间。要比较 KV 格式，保持包、
+专家放置与 `--seed` 固定。对齐提示词的哈希与长度，然后把 JSON 格式错误与错误值分开检查。

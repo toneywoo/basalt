@@ -1,6 +1,6 @@
 # 模型与路由
 
-> 译自 [docs/configuration/models.md](../../docs/configuration/models.md)｜基线 commit `7f3f2584a`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/models.md](../../docs/configuration/models.md)｜基线 commit `cf67a365`（2027-01-02 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 多个模型共享一台服务器。请求的 `model` 字段挑一个，同一时刻只加载一个，除非 [`max-loaded-models`](#同时加载多个模型) 允许更多。切换（swap）结束一个引擎进程并启动下一个，或者把它[驻留](#在-ram-中驻留模型)起来。
 
@@ -22,7 +22,7 @@
 - `models`：每个条目有 `model`（相对于配置文件）与可选的 `alias`，即 API 报告的名字。以 `base` 代替 `model` 的条目是另一条目模型上的[适配器](adapters.md)，用自己的一个名字。
 - `engine`：适用于接受它的每个模型。条目自己的值优先。这里两个模型都有 32 GiB 的磁盘预算：Flash Next 继承 16 GiB 的[写队列](../running.md#磁盘上的对话--conversation-cache-disk-mib)上限，DeepSeek 用 4 GiB 覆盖它。
 - `server`：整台服务器共享：`host`、`port`、`listen-fd`、`web-host`、`web-port`、`allowed-host`、`cors-origin`、`image-url-host`、`image-dir`、`image-remote-only`、`max-payload-mib`、`model-cache-mib`、`max-loaded-models`、`max-queue`、`queue-timeout`、`lazy`、`open`、`debug`、`request-lines`。
-- 条目接受引擎 flag 及这些服务器选项：`gpu`、`vision`、`max-running`、`kv-pool`、`idle-sleep`、`idle-unload`、`min-free-vram-mib`、`fit-max-tokens`、`grammar`、`video-max-tokens`、推理设置与采样默认值。
+- 条目接受引擎 flag 及这些服务器选项：`gpu`、`vision`、`max-running`、`kv-pool`、`idle-sleep`、`idle-unload`、`min-free-vram-mib`、`max-output-tokens`、`fit-max-tokens`、`grammar`、`video-max-tokens`、推理设置与采样默认值。
 - `version` 为 `2`。旧形状的文件（没有 `models`）会被拒绝。
 - 命令行对每个模型都优先。
 
@@ -43,6 +43,8 @@
 ## 请求与轮次
 
 在所有 API 上，请求的 `model` 是别名或文件名。模型或适配器别名优先于匹配的文件名，即使那个条目仍在启动或检查失败。从包里读出的名字与别名冲突时，给那个包它自己的别名。包的检查完成后它自己的名字优先于其他文件名；启动期间用显式别名稳定路由。有多个名字时，聊天请求必须指名模型。只有一个名字时，聊天请求可以省略 `model`、传 null 或用不同的非空白名字。`/v1/models` 显示 `starting`、`loaded`、`loading`、`unloaded` 或 `failed`。已检查模型的那一行还给出其上下文 `context_length`（在 `meta.n_ctx` 旁）与其模板接受的推理档位 `reasoning.supported_efforts`，这两个字段沿用 OpenRouter /models 的形状：档位从高到低排列、`none`（关思考）在最后，因此已在解析 OpenRouter 列表的客户端可以照读。档位从模型自己的模板读出：渲染结果相同的客户端档位算一个等级、是客户端档位时以方言自己的档位名命名（Qwen4 的行列 `xhigh`、`high`、`low`、`none`，Muse Glimmer 1.5 的行列 `xhigh`、`high`、`medium`、`low`、`none`，ERNIE 5.5 的行列 `high`、`medium`、`low`、`none`；`max` 这样的别名档位与 Qwen4 的 `medium` 在请求里仍被接受）；`minimal` 只在模板有那个等级时列出。`reasoning.default_effort` 是不点名 effort 的请求得到的等级：所列档位之一（设了 `--reasoning-effort` 就用它、否则用模板自己的默认），思考默认关时为 `none`，没有 effort 等级的模型为 `null`（它唯一的档位是 `none`）。模型为 `kv` 接受的 KV 缓存格式是该行的 `kv` 对象：`supported` 列出它们、默认值在最前，`default` 点名默认值，`experimental` 列出其中属实验性的受支持格式（没有则为空），例如 `"kv": {"supported": ["fp16", "int8", "k8v5"], "default": "fp16", "experimental": ["k8v5"]}`。不接受 `kv` 的模型没有这个字段。每个模型在引擎里声明一次它的列表，[配置表](index.md#上下文与-kv-缓存)的 `kv` 行与之相符。尚未检查的模型行只带配置里的上下文。
+
+已加载的引擎报告的弹性 KV 容量小于一个上下文时，它的模型行还显示 `elastic_kv_ceiling`（以 token 计）。这是所有会话共享的池，不是留给一个请求的空间。对那个模型 `/health` 加上 `context_limited: true`，而不改变就绪状态。副本池或未知的上限不出现这两个字段。上限可能在引擎运行时改变。`context_length` 与 `max_context` 保持它们配置的值。
 
 客户端会等过切换，不会因此收到 503。流式响应在等待期间每 10 秒发送 keep-alive 注释。
 

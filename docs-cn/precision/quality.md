@@ -1,6 +1,6 @@
 # 质量如何测量
 
-> 译自 [docs/precision/quality.md](../../docs/precision/quality.md)｜基线 commit `a17557a0a`（2026-12-26 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/quality.md](../../docs/precision/quality.md)｜基线 commit `cf67a365`（2027-01-02 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Basalt 对着存储的全精度参考给模型打分，经由生成 token 的解码路径。
 
@@ -22,7 +22,11 @@ top-K 对数概率，经由引擎的 teacher-forced 服务路径打分（GGUF �
 
 - `--route-tail-skip [R]`：在解码窗口中，没有 GPU 持有的专家在窗口里点名它的每个条目按路由器权重排名
   R 或更低（模型 k 个被路由专家的 0 基）时既不复制也不计算。它的条目得权重 0；其余
-  权重保持路由器给出的（不重新归一化）。R 为 1 到 k-1，更低丢掉更多；标志单独时为 k-1。
+  权重保持路由器给出的（不重新归一化）。R 为 1 到 k-1，更低丢掉更多；标志单独时为 k-1。当所有
+  GPU 外专家都放进 RAM（`file_frac == 0`）时，这条规则是精确的。当 GPU 外专家溢出到磁盘（`file_frac > 0`）时，它
+  渐进地把每 token 的线性与 L2 能量预算（单一常数 `0.5`、对着 `w_R` 与 `sum_{r>=R} w_r^2` 有界）
+  从 RAM 未命中（`rank >= R`）移向较弱的磁盘未命中（`rank > 0`、最轻的先），总是保留 rank 0、
+  并在已经丢掉磁盘未命中的 token 里对 RAM 丢弃退让。
 - `--route-prior [LAMBDA]`：解码窗口挑它的 top k 时如同每个 GPU 持有的专家在路由器排名的分数上
   加了 LAMBDA：softmax 路由器的对数概率（Flash-Next）、sqrt-softplus 或
   sigmoid 路由器的带偏分数 `s + bias`（DeepSeek、Hy4、ERNIE-5.5）。权重保持路由器对选中专家自己的分数，如

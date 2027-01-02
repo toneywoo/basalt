@@ -1,6 +1,6 @@
 # GPU
 
-> 译自 [docs/configuration/gpus.md](../../docs/configuration/gpus.md)｜基线 commit `7f3f2584a`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/gpus.md](../../docs/configuration/gpus.md)｜基线 commit `cf67a365`（2027-01-02 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 三个设置决定一次运行如何使用它的卡。引擎从不替你选模式或切割点：`gpu-mode` 做决定，`gpu-share` 定比例；模型跑不了的模式、或放不下任何东西的卡，会在加载前连同原因一起被拒绝。
 
@@ -71,10 +71,10 @@ basalt --model pack.basalt --serve --kv int8 --max-context 262144 --gpu 1 --gpu-
 | `vision` | 卡上的图像编码器。 |
 | `experts.count`、`experts.full`、`experts.share` | 启动时在卡上的路由专家、完整上下文占用时的数量、以及占全部的份额。 |
 | `used` | 启动占用的卡上内存：`weights`、`kv.bytes`、`workspace`、`runtime`、`vision` 与专家。 |
-| `host.experts` | 完整上下文占用时没有卡持有的路由专家：CPU 从 RAM 读取它们。 |
-| `host.expert_bytes` | 持有专家的 RAM。`qwen4exp` 的页锁定副本按整个专家集定尺寸，RAM 放不下的机器被启动拒绝。 |
+| `host.experts` | 完整上下文占用时没有卡持有的路由专家。CPU 可以从 RAM 或映射的文件读取它们。 |
+| `host.expert_bytes` | 启动时用于专家权重的 RAM。对 `qwen4exp` 这是一个上界。普通文件映射不取副本。驻留副本受 `--resident-budget-gib` 限制、没有上限时受专家集限制。持有全部专家的单块集成 GPU 跳过自动副本。没有映射时，全部专家必须放得进 RAM。 |
 | `host.ple_mode`、`host.ple` | 对带 n-gram 表的模型：`--ple-io`（`direct` 从盘读行，`ram` 把表持有在 RAM）与其占用的 RAM。 |
-| `host.pinned`、`host.total`、`host.available` | 其他页锁定缓冲（token 嵌入、码本、检查点池）、其总和，以及启动前可用的 RAM。 |
+| `host.pinned`、`host.total`、`host.available`、`host.reclaimed` | 其他页锁定缓冲（token 嵌入、码本、检查点池）、其总和、启动前可用的 RAM（带 `reclaimed`），以及 `--plan-reclaim-mib host:MIB` 计为空闲的量（没有它为 0）。 |
 | `largest_context` | 对模型接受的每个 `--kv` 值：能启动的最大上下文（以 1024 为步长），与达到 `fits` 的最大上下文。0：没有。 |
 
 边分配边定尺寸、不做预演的模型回答 `"memory": null` 并在旁边给出 `"memory_reason"`。预演覆盖：
@@ -92,10 +92,10 @@ split 的计划即启动的切割：一张卡的 `kv` 是切割点让出空间�
 
 #### 替换正在运行的服务器的启动
 
-已在卡上运行的服务器占着内存，它自己的重启会释放这些内存。要为替换它的启动做计划，用 `--plan-reclaim-mib` 按卡传入那份内存，以 MiB 计、按 `--gpu` 编号；计划在每处读取卡的空闲内存时都把它算作空闲（卡的数字、verdict、`largest_context`、split 的切割点），直至卡的总量，并按卡报告为 `reclaimed`。服务器进程占用的内存可从 `nvidia-smi --query-compute-apps=pid,gpu_uuid,used_memory` 查到。
+已在卡上运行的服务器占着显存与主机 RAM，它自己的重启会释放这些。要为替换它的启动做计划，用 `--plan-reclaim-mib` 按卡（按 `--gpu` 编号）传入那份内存、可选地为主机 RAM 传 `host:MIB`，以 MiB 计；计划在每处读取空闲显存或 RAM 时都把它算作空闲（以物理总量与 cgroup 限制为上限），并报告为 `reclaimed`。服务器进程占用的卡上内存可从 `nvidia-smi --query-compute-apps=pid,gpu_uuid,used_memory` 查到。
 
 ```
-basalt --model pack.basalt --serve --kv int8 --gpu 0,1 --gpu-mode peer --plan-reclaim-mib 0:21504,1:3100 --gpu-plan
+basalt --model pack.basalt --serve --kv int8 --gpu 0,1 --gpu-mode peer --plan-reclaim-mib 0:21504,1:3100,host:32768 --gpu-plan
 ```
 
 计划不用的卡被略去；没有 `--gpu-plan` 时该参数被拒绝。
@@ -109,7 +109,7 @@ basalt --model pack.basalt --serve --kv int8 --gpu 0,1 --gpu-mode peer --plan-re
 | 模型 | peer | split | tensor |
 | --- | --- | --- | --- |
 | [Qwen3.8-Flash-Next](../models/qwen38-flash-next.md#内存) | 至多 4 卡：专家与提示词层 | 至多 8 卡 | 拒绝 |
-| [DeepSeek-V4.1-Flash](../models/deepseek41.md#卡) | 至多 5 卡：专家、每卡一段层 | 2 卡 | 拒绝 |
+| [DeepSeek-V4.1-Flash](../models/deepseek41.md#卡) | 至多 9 卡：专家、每卡一段层 | 2 卡 | 拒绝 |
 | [Hy4-flash](../models/hy4-flash.md#卡) | 至多 4 卡：专家、每卡一段层 | 2 卡：切割点以上的层，其余连 head | 拒绝 |
 | [Qwen4-35B-A3B](../models/qwen4-35b-a3b.md#内存与卡) | 至多 4 卡：专家与提示词层 | 至多 8 卡 | 2 卡 |
 | [Qwen3.8-27B](../models/qwen38-27b.md#卡) | 2 卡：长提示词的最后几层 | 至多 8 卡 | 拒绝 |

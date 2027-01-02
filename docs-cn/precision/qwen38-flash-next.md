@@ -1,6 +1,6 @@
 # Qwen3.8-Flash-Next 精度
 
-> 译自 [docs/precision/qwen38-flash-next.md](../../docs/precision/qwen38-flash-next.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/qwen38-flash-next.md](../../docs/precision/qwen38-flash-next.md)｜基线 commit `cf67a365`（2027-01-02 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Flash-Next 在哪里舍入以及每个舍入花什么。指南：[Flash-Next](../models/qwen38-flash-next.md)。
 方法：[质量套件](quality-suite.md)（首选）。本页上的 KLD、PPL 与 top-1 数字是用 [wikitext KLD](quality.md#wikitext-kld) 测的。
@@ -65,7 +65,7 @@ Prefill 是与解码不同的计算：fp16 与 BF16 GEMM、int8 MMQ、以及 NVF
 | 被路由专家、融合 int8（原生包、2,048 或更大的分块）：IQ2_XXS、IQ2_XS、IQ2_S、IQ3_XXS、IQ3_S、IQ4_XS、Q4_K 或 Q8_0 的 gate/up（统一，v1 上另有 IQ2_S+IQ2_XXS）、Q2_0、IQ4_NL 或 Q8_0 的 down（256 整除专家宽度处另有 Q4_K down） | 权重在 mma 片段中解码为它们的精确 int8 值、int8 激活、int32 点积、fp32 规模与和 | 与 MMQ 同样的 int8 激活舍入、按另一种次序求和（相对 RMS 3e-5 到 6e-5 对较早的融合 kernel） |
 | 被路由专家、CPU 池（小于 2,048 token 的分块） | ggml 点积、与解码的 RAM 层级相同 | 上文的 CPU 舍入 |
 | 注意力 | int8 与 fp16 KV：q 与 p 为 fp16、一个 fp16 mma、fp32 累加 | 输出在 FP64 参考的 1.5e-3 内 |
-| GDN | 分块 delta 规则、每块 16 个 token；状态与门 fp32；BF16 与 TF32 张量核 | 输出依赖 16-token 网格落在哪里（约 1e-3 相对） |
+| GDN | 分块 delta 规则、每块 16 个 token；状态与门 fp32；BF16 张量核 | 输出依赖 16-token 网格落在哪里（约 1e-3 相对） |
 
 舍入随分块移动：K/V 舍入跟随分块边界、`--prefill auto` 从放置挑分块上限（把每个专家放进显存的一块卡上
 16,384 token、专家从 RAM 流时至多 65,536；
@@ -328,3 +328,5 @@ MoE 尾部、且 `--route-prior` 给路由器 logit 加 LAMBDA（它的 softmax 
 | Q8_0 | 16 / 1 | 8.873 | 1.2338 | 62.26% | 274.9 |
 
 标志的速度来自更少的未命中、所以它随显存之外的专家份额增长、误差也一样。裸默认未测。
+
+GPU 外专家溢出到磁盘时（`--resident-budget-gib 16 --expert-cache 100 --adapt-swaps 0`、约 93% 磁盘溢出、255 行 teacher-forced `--serve score_top=256` 对标志关），`--route-tail-skip` 把它的每 token 预算移向弱的磁盘未命中（`skip 9`：KLD `0.1951 -> 0.1832`、`p99 3.41 -> 2.47`、`max 9.93 -> 8.57`、`top-5 98.0% -> 99.6%`；`skip 8`：KLD `0.3207 -> 0.1333`、`p99 5.03 -> 2.07`、`max 8.55 -> 3.26`、`top-1 83.1% -> 89.4%`、在每个质量指标上胜过只看排名的 `skip 9`）。

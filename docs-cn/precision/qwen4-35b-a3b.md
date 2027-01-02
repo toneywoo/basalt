@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B 精度
 
-> 译自 [docs/precision/qwen4-35b-a3b.md](../../docs/precision/qwen4-35b-a3b.md)｜基线 commit `7f3f2584a`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/precision/qwen4-35b-a3b.md](../../docs/precision/qwen4-35b-a3b.md)｜基线 commit `cf67a365`（2027-01-02 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 Qwen4-35B-A3B 的 `qwen4exp` 包对 BF16 模型花什么代价。每个阶段在哪里舍入是 Flash-Next 的
 （[计算细节](qwen38-flash-next.md#每个阶段在哪里舍入)）、按本模型的宽度；方法是
@@ -20,6 +20,7 @@ Qwen4-35B-A3B 的 `qwen4exp` 包对 BF16 模型花什么代价。每个阶段在
   宽度下同样的位；带 BF16 hc 矩阵的包拿它的 BF16 读取。只有草稿依赖这些单元：目标验证
   每个草稿，所以输出不变。
 - **空闲槽复用：** 单卡 INT8 KV 与 MTP 批量草稿时，匹配的检查点也可以从它的空闲槽供给其后的已提交文本。这要求同样的下一 pick 与有效的草稿窗口。当原始后缀超出 `--short-read` 时，恢复仍从检查点开始：在批量提示词里重放那些行可能与产出该回复的解码窗口舍入不同。
+- **提示词 GDN：** 分块的 16-token delta 规则递归把块内三角求解与掩码 QK 控制矩阵打包为带 FP32 累加的 BF16 MMA 片段（`gdn_prompt.cu`）、状态与门前缀保持 FP32。用发布的 NVFP4 包、FP16 KV 与草稿关，完整的配对套件（417 条对话、205,459 个 assistant 位置）对着先前的 TF32 控制路径测得平均 KLD 变化 +0.000050 ± 0.000282、top-1 一致变化 −0.0535 ± 0.0351 百分点（以及带 NVFP4 KV 在 28 条对话的 smoke + 长片段上 +0.000031 ± 0.000729 KLD、+0.0751 ± 0.1649 pp top-1）。
 - **提示词注意力：** 八个相邻 query 在其所选块的并集至多 2,048 块时，一次走过它们的并集（FP16 MMA、FP32 累加）；其余 tile 按 query 走 split-D，其求和顺序不同。一个 query 的位只取决于它所在的 tile；`qsa_prompt_union_parity` 对着 FP64 约束两个 kernel。
 - **验证注意力：** 对 INT8 与 NVFP4 KV，融合 kernel 与单独的合并都按顺序拼接跨距。每一步把运行中的 FP32 和与下一个跨距重缩放到它们的公共最大值。三个或更多跨距时，这可能与把每个跨距缩放到一个全局最大值舍入不同。奇偶测试把批量行与单独的行逐位比较，包括 256 行的稀疏窗口。在 Unbound NVFP4 包、NVFP4 KV 且关草稿时，完整配对套件（417 条对话、205,459 个助手位置）对着先前的合并顺序测得平均 KLD 变化 −0.000344 ± 0.000342、top-1 一致变化 +0.0248 ± 0.0289 个百分点。
 - **批量：** 每个槽的 token 逐位是它单独的 token（`tools/batch_identity.py` 在 2、8、16 与 64 槽）。
@@ -30,7 +31,7 @@ Qwen4-35B-A3B 的 `qwen4exp` 包对 BF16 模型花什么代价。每个阶段在
 | --- | --- |
 | 被路由专家 | NVFP4（E2M1 码、每 16 值一个 UE4M3 规模、每矩阵一个 FP32 规模）：从 BF16、对着每个专家输入的统计量舍入（`--expert-stats`：加权规模与 GPTQ 误差反馈，发布的包）、否则每 16 值取最小平方误差的规模；或 NVFP4 检查点的检查点自己的码与规模 |
 | 被路由专家、MXFP8 包（`--experts-mxfp8`） | MXFP8（E4M3 码、每 32 值一个 UE8M0 规模）、从 BF16 舍入一次、规模把每块的最大幅度带进 448：每矩阵对 BF16 的相对 RMS 2.66%（Q8_0 0.56%、发布的 NVFP4 9.2%）；最小平方误差的规模搜索给同样的码。解码以 bf16 激活读它们、提示词路径以 MXFP8 激活 |
-| 被路由专家（STQ PAIR1、布局 v8） | 16x16 Hadamard-128 旋转的 PAIR1 trellis tile（类型 192..212 与 213..216、1.00 到 4.00 bpw）：GPU 上 fp32 激活带 fp16x2 码本解码与 fp32 累加（`exl3_expert_grouped_v8_dev`）、CPU 上 Hadamard-128 旋转的整数激活、提示词上 fp16 反量化与 fp16 GEMM |
+| 被路由专家（STQ PAIR1、布局 v8） | 16x16 Hadamard-128 旋转的 PAIR1 trellis tile（类型 192..212 与 213..216、1.00 到 4.00 bpw）：GPU 上 fp32 激活带 fp16x2 码本解码与 fp32 累加（`exl3_expert_grouped_v8_dev`）、CPU 上 Hadamard-128 旋转的整数激活、提示词上融合的即时内基 FP16 块 MMA（`kExpShift = 6`、FP32 外块折叠与 FP32 SwiGLU）（[prefill 细节](qwen4-35b-a3b-prefill.md#stq-pair1-融合提示词路径)） |
 | 被路由专家（GGUF 包） | GGUF 块按存储保留（如 `IQ4_XS` / `Q4_K` / `Q5_K` / `Q6_K` / `Q8_0`）：GPU 上 `q8_1` 激活带分组与设备计划的解码尾部 kernel（尾部在 `2048 x 512` 处覆盖 `Q4_K` down）、提示词上融合 int8 v2 kernel（`IQ2`..`IQ4_XS`、`Q4_K`、`Q8_0` 的 gate/up 与 `Q2_0`、`IQ4_NL`、`Q4_K`、`Q8_0` 的 down）或 MMQ、CPU 层级上 `ggml` 点积 |
 | 稠密投影（注意力、GDN、QSA、共享专家）、索引器 q 与 k | int8 行、每行一个 FP32 规模（amax / 127）、各层注意力、GDN 与共享专家投影的唯一副本（`--dense-i8 only`）；不带它构建的包持有 Q6_K 或 Q8_0。提示词路径在 int8 张量核上运行 Q8_0、它的 16 位激活每 32 值舍入（amax / 127）、Q6_K 作 FP16 乘积 |
 | 稠密投影（STQ PAIR1、选装 `meta.dense_stq`） | 选装的包门控 STQ-PAIR1 稠密主干（`attn_qkv`、`attn_gate`、`ssm_out`、`attn_q`、`attn_output`、`ffn_gate_shexp`、`ffn_up_shexp`、`ffn_down_shexp`、W16/W18）共享 `libstq_dense_kernels`：解码与验证 FP32/BF16、提示词上 FP16 反量化 + FP16 GEMM；把稠密主干权重减少 `658.0 MiB`（`2,606.0 -> 1,948.0 MiB`），在 417 条对话套件上对 `dense_i8` 测得配对代价 `+0.00565 ± 0.00059` KLD 与 `-0.263 ± 0.048` pp top-1（`--kv fp16`、同样的 `3.000 bpw` STQ 专家）。在 `--gpu-mode tensor` 下被拒绝；单 GPU 与 `--gpu-mode peer` 受支持 |
@@ -300,3 +301,7 @@ basalt-bench --model Qwen4-35B-A3B-UD-IQ3_XXS.basalt --quality ref_qwen4_35b_ass
 python tools/quality_suite/score.py ref_qwen4_35b_assistant.safetensors \
   --basalt main/conv_*.txt --basalt2 head/conv_*.txt --role assistant --boot 2000
 ```
+
+### SSD 感知的 `--route-tail-skip`（NVFP4、0% 到约 82% 磁盘溢出）
+
+所有 GPU 外专家都放得进 RAM 时（`--resident-budget-gib` 未设、0% 磁盘溢出），`--route-tail-skip` 运行精确的 `rank >= R` 规则（`R=7` 与 `R=5` 时 `GREEDY IDENTICAL`、平坦的 4 腿 RAM ABBA 在 `+0.4%..+1.4%` 内）。GPU 外专家溢出到磁盘时（`--expert-cache 100 --resident-budget-gib 3 --adapt-swaps 0` 下约 82% 溢出、511 行 teacher-forced `--serve score_top=256` 对标志关），渐进的 SSD 优先预算降低所有排名上的平均 KLD 与最坏尾部误差（`skip 7`：`0.4908 -> 0.3838`、`p99 8.22 -> 6.70`、`max 17.87 -> 9.67`、`top-1 78.9% -> 81.6%`；`skip 6`：`0.7085 -> 0.4449`、`p99 9.62 -> 5.40`、`max 18.14 -> 13.28`、`top-1 74.8% -> 78.9%`；`skip 5`：`0.7844 -> 0.7275`、`top-1 72.2% -> 74.6%`），其中 `skip 6` 在平均 KLD、`p99`、`max KLD` 与冷 SSD `prose`（`+24.7%` 交错 ABBA）上胜过只看排名的 `skip 7`。

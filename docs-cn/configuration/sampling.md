@@ -1,6 +1,6 @@
 # 采样与思考
 
-> 译自 [docs/configuration/sampling.md](../../docs/configuration/sampling.md)｜基线 commit `d5f512f9f`（2026-12-30 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/configuration/sampling.md](../../docs/configuration/sampling.md)｜基线 commit `cf67a365`（2027-01-02 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 请求的采样字段优先。请求省略的字段依次取：同名的服务器选项、模型文件的 `sampling` 默认值、引擎的默认值。贪心请求（`temperature` 为 0）不受这些默认值影响，只受自己的影响。`/props` 报告实际生效的值。越界的值是 400 并点名该字段。
 
@@ -103,6 +103,7 @@ Qwen 的原始参数值可以包含字面的 `</parameter>`。其后的参数或
 ## 思考循环
 
 - **单 token 循环：** 思考内一个 token 重复 256 次时，服务器关闭思考、模型作答（`thinking-loop-tokens`，`0` 关闭该功能）。只盯思考。`finish_reason` 保持诚实。
+- **反复的少数词语：** 同一设置结束逐字重复一段至多 64 token 的文字、背靠背、超过那个 token 数且至少 8 次的思考。中间有改动的段落不算。
 - **重复的代码块草稿：** `thinking-max-codeblocks`（默认 `0` 关；例如 `6` 到 `8`）在思考写满那么多围栏代码块（` ``` `）后关闭思考，止住失控的草稿重写循环。解析器离开思考状态时计数归零。
 
 ## 模型文件的默认值

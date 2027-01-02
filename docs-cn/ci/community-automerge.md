@@ -1,6 +1,6 @@
 # 社区基准自动合并与 /review
 
-> 译自 [docs/ci/community-automerge.md](../../docs/ci/community-automerge.md)｜基线 commit `c9873e392`（2026-12-22 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
+> 译自 [docs/ci/community-automerge.md](../../docs/ci/community-automerge.md)｜基线 commit `cf67a365`（2027-01-02 随上游 main 重译）｜2026-12-12 译｜[索引与约定](../INDEX.md)
 
 两个 workflow（社区自动合并与 `/review` 评论）经 `tools/llm_review.py`（urllib、无依赖）调用 OpenAI 兼容模型。
 
@@ -20,7 +20,7 @@
    - `engine_args` 只持有带有效值的 `--gpu`、`--gpu-mode`、`--gpu-share`、`--max-context` 与 `--kv`（预设自己的参数；`basalt-bench --community` 拒绝任何其他 flag）；
      - GPU flag 每个可出现一次。卡号必须互不相同、且与 `gpus` 里的计数匹配。模式或份额需要至少两张卡、给出份额时每卡一个权重。
    - `commit` 是 `origin/main` 的祖先、所以它是本仓库的一个构建；
-   - 数字、对每个被添加或修改的文件：`decode_tps` 与 `prefill_16k_tps` 在同模型最低的与最高的较早行之外 2.5 倍内、GPU 名字与 GPU 数；解码至多 2000、prefill 至多 40000 tok/s；`prefill_64k_tps / prefill_16k_tps` 在 0.3 与 6 之间。没有较早行的卡或模型没有可比的东西、所以它去一个人、没有模型调用。
+   - 数字、对每个被添加或修改的文件：与同模型、相同次序下相同 GPU 名字的较早行比较。检查 `decode_tps` 与 `prefill_16k_tps` 落在较早最小值除以 2.5 与较早最大值乘以 2.5 之间。若一个多 GPU 速率在该带之外、且该指标只存在一个较早值、则一个人审查它、而不是仅凭那次比较就拒绝它。上限是解码 2000 tok/s、prefill 40000 tok/s。比率 `prefill_64k_tps / prefill_16k_tps` 必须在 0.3 与 6 之间。没有可比的行、则一个人审查该提交、没有模型调用。
 2. **模型审查**（只在通过之后、`tools/llm_review.py`）。它看到被添加与被修改的行与检查结果、推理力度 `none`、温度 0、行被声明为不受信数据。它回答 `{"verdict": "auto_merge" | "needs_human" | "reject", "reason": "..."}`；其余任何东西、超时、API 错误或缺 key 都是 `needs_human`。它只能降级：唯一的合并需要一个通过的门槛与 `auto_merge`。
 3. **行动**（`community_apply.py`、job `act`）。
    - `auto_merge`：squash-merge、钉在审查过的 head commit（`--match-head-commit`）、带 App token。
